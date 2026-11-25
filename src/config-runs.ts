@@ -839,6 +839,7 @@ export class ConfigRuns {
       name: about.name,
       testDir: this.configs.relative(about.testDir),
       dependencies: about.dependencies,
+      recording: this.framework === 'playwright' ? recordingSettings(about) : null,
     }));
   }
 
@@ -2333,6 +2334,27 @@ function metaIn(setting: Setting): MetaValue | undefined {
   return entries.every(([, value]) => value !== undefined)
     ? (Object.fromEntries(entries) as Record<string, MetaValue>)
     : undefined;
+}
+
+function recordingSettings(project: ProjectAbout): ProjectRecord['recording'] {
+  const read = (key: string) => {
+    const path = ['use', key];
+    const own = settingAt(project.settings, path);
+    const setting = own && !isUnset(own) ? own : settingAt(project.config.settings, path);
+    if (setting === null || isUnset(setting)) return null;
+    const value = metaIn(setting);
+    const source =
+      value === undefined
+        ? unknownText(
+            setting.kind === 'object' && setting.where ? { kind: 'unknown', where: setting.where } : unknownAt(setting),
+          )
+        : null;
+    return { value: value ?? null, source };
+  };
+  const trace = read('trace');
+  const video = read('video');
+  const screenshot = read('screenshot');
+  return trace || video || screenshot ? { trace, video, screenshot } : null;
 }
 
 /** A tag definition from Vitest's `test.tags`; null when the scan can't work out one of its options. */

@@ -43,6 +43,7 @@ const FILTER_KEYS: readonly string[] = [
 const TEST_KEYS = Object.keys({
   id: true,
   bodyHash: true,
+  fixedWaits: true,
   dependencyHash: true,
   dependencies: true,
   dependencyGlobs: true,

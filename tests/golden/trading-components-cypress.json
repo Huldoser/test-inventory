@@ -38,12 +38,14 @@
         {
           "name": "e2e",
           "testDir": ".",
-          "dependencies": []
+          "dependencies": [],
+          "recording": null
         },
         {
           "name": "component",
           "testDir": ".",
-          "dependencies": []
+          "dependencies": [],
+          "recording": null
         }
       ]
     }
@@ -244,6 +246,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -334,6 +337,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -424,6 +428,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,

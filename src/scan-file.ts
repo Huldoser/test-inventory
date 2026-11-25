@@ -176,6 +176,7 @@ export function scanFile(code: string | ParsedFile, relativeFilePath: string, se
         version: settings.version,
         collectImports: settings.framework === 'playwright' && settings.readModule !== null,
         initializeModule: settings.initializeModule,
+        playwright: settings.framework === 'playwright',
       },
     );
     const isTypeTest = settings.framework === 'vitest' && TYPE_TEST.test(relativeFilePath);

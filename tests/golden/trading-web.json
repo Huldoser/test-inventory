@@ -45,12 +45,28 @@
         {
           "name": "chromium",
           "testDir": "tests",
-          "dependencies": []
+          "dependencies": [],
+          "recording": {
+            "trace": {
+              "value": "on-first-retry",
+              "source": null
+            },
+            "video": null,
+            "screenshot": null
+          }
         },
         {
           "name": "webkit",
           "testDir": "tests",
-          "dependencies": []
+          "dependencies": [],
+          "recording": {
+            "trace": {
+              "value": "on-first-retry",
+              "source": null
+            },
+            "video": null,
+            "screenshot": null
+          }
         }
       ]
     }
@@ -915,6 +931,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -1011,6 +1034,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -1106,6 +1136,13 @@
         "afterAll": 0,
         "aroundEach": 0,
         "aroundAll": 0
+      },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
       },
       "timeout": null,
       "isSlow": false,
@@ -1204,6 +1241,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": true,
       "slowCondition": null,
@@ -1300,6 +1344,13 @@
         "afterAll": 0,
         "aroundEach": 0,
         "aroundAll": 0
+      },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
       },
       "timeout": null,
       "isSlow": false,
@@ -1404,6 +1455,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -1498,6 +1556,13 @@
         "afterAll": 0,
         "aroundEach": 0,
         "aroundAll": 0
+      },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
       },
       "timeout": null,
       "isSlow": false,
@@ -1594,6 +1659,13 @@
         "afterAll": 0,
         "aroundEach": 0,
         "aroundAll": 0
+      },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
       },
       "timeout": null,
       "isSlow": false,
@@ -1696,6 +1768,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -1792,6 +1871,13 @@
         "afterAll": 0,
         "aroundEach": 0,
         "aroundAll": 0
+      },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
       },
       "timeout": null,
       "isSlow": false,
@@ -1893,6 +1979,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -1992,6 +2085,13 @@
         "afterAll": 0,
         "aroundEach": 0,
         "aroundAll": 0
+      },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
       },
       "timeout": null,
       "isSlow": false,
@@ -2094,6 +2194,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -2195,6 +2302,13 @@
         "afterAll": 0,
         "aroundEach": 0,
         "aroundAll": 0
+      },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
       },
       "timeout": null,
       "isSlow": false,
@@ -2303,6 +2417,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -2402,6 +2523,13 @@
         "afterAll": 0,
         "aroundEach": 0,
         "aroundAll": 0
+      },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
       },
       "timeout": null,
       "isSlow": false,
@@ -2503,6 +2631,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -2602,6 +2737,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -2699,6 +2841,13 @@
         "afterAll": 0,
         "aroundEach": 0,
         "aroundAll": 0
+      },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
       },
       "timeout": null,
       "isSlow": false,
@@ -2813,6 +2962,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -2909,6 +3065,13 @@
         "afterAll": 0,
         "aroundEach": 0,
         "aroundAll": 0
+      },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
       },
       "timeout": null,
       "isSlow": false,
@@ -3007,6 +3170,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -3101,6 +3271,13 @@
         "afterAll": 0,
         "aroundEach": 0,
         "aroundAll": 0
+      },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
       },
       "timeout": null,
       "isSlow": false,
@@ -3200,6 +3377,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -3296,6 +3480,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -3390,6 +3581,13 @@
         "afterAll": 0,
         "aroundEach": 0,
         "aroundAll": 0
+      },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
       },
       "timeout": null,
       "isSlow": false,
@@ -3488,6 +3686,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -3585,6 +3790,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -3679,6 +3891,13 @@
         "afterAll": 0,
         "aroundEach": 0,
         "aroundAll": 0
+      },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
       },
       "timeout": null,
       "isSlow": false,
@@ -3775,6 +3994,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -3869,6 +4095,13 @@
         "afterAll": 0,
         "aroundEach": 0,
         "aroundAll": 0
+      },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
       },
       "timeout": null,
       "isSlow": false,

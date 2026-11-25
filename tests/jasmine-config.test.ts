@@ -31,7 +31,7 @@ describe('Jasmine config files', () => {
       {
         relativeFilePath: 'spec/support/jasmine.json',
         extends: [],
-        projects: [{ name: '', testDir: 'spec', dependencies: [] }],
+        projects: [{ name: '', testDir: 'spec', dependencies: [], recording: null }],
       },
     ]);
   });

@@ -38,7 +38,8 @@
         {
           "name": "broker-gateway",
           "testDir": "packages/broker-gateway",
-          "dependencies": []
+          "dependencies": [],
+          "recording": null
         }
       ]
     },
@@ -49,7 +50,8 @@
         {
           "name": "market-data",
           "testDir": "packages/market-data",
-          "dependencies": []
+          "dependencies": [],
+          "recording": null
         }
       ]
     },
@@ -62,7 +64,8 @@
         {
           "name": "risk",
           "testDir": "packages/risk",
-          "dependencies": []
+          "dependencies": [],
+          "recording": null
         }
       ]
     }
@@ -329,6 +332,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -418,6 +422,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -507,6 +512,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -596,6 +602,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -685,6 +692,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -775,6 +783,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -865,6 +874,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -954,6 +964,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,

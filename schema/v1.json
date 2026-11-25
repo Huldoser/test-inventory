@@ -279,6 +279,17 @@
     "ProjectRecord": {
       "type": "object",
       "properties": {
+        "recording": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/RecordingSettings"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Configured Playwright recording options after project overrides; null when none are set."
+        },
         "name": {
           "type": "string",
           "description": "As the runner names it: `''` for a project without a name."
@@ -296,9 +307,98 @@
         }
       },
       "required": [
+        "recording",
         "name",
         "testDir",
         "dependencies"
+      ]
+    },
+    "RecordingSettings": {
+      "type": "object",
+      "properties": {
+        "trace": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/RecordingSetting"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "video": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/RecordingSetting"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "screenshot": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/RecordingSetting"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "trace",
+        "video",
+        "screenshot"
+      ]
+    },
+    "RecordingSetting": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "$ref": "#/definitions/MetaValue",
+          "description": "The configured string or options object; null when the expression could not be resolved."
+        },
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Source of an unresolved setting, shortened when long."
+        }
+      },
+      "required": [
+        "value",
+        "source"
+      ]
+    },
+    "MetaValue": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/MetaValue"
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/MetaValue"
+          }
+        }
       ]
     },
     "FileRecord": {
@@ -726,37 +826,20 @@
         "lineStart"
       ]
     },
-    "MetaValue": {
-      "anyOf": [
-        {
-          "type": "string"
-        },
-        {
-          "type": "number"
-        },
-        {
-          "type": "boolean"
-        },
-        {
-          "type": "null"
-        },
-        {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/MetaValue"
-          }
-        },
-        {
-          "type": "object",
-          "additionalProperties": {
-            "$ref": "#/definitions/MetaValue"
-          }
-        }
-      ]
-    },
     "TestRecord": {
       "type": "object",
       "properties": {
+        "fixedWaits": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/FixedWaits"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Playwright page.waitForTimeout call-site totals; null for other frameworks and older saved scans."
+        },
         "id": {
           "type": "string",
           "pattern": "^[0-9a-f]{16}$",
@@ -1236,6 +1319,7 @@
         }
       },
       "required": [
+        "fixedWaits",
         "id",
         "bodyHash",
         "dependencyHash",
@@ -1309,6 +1393,38 @@
         "projects"
       ],
       "description": "A test, with the effective values the runner applies, including those inherited from its describes."
+    },
+    "FixedWaits": {
+      "type": "object",
+      "properties": {
+        "perTestMs": {
+          "type": "number",
+          "description": "Literal milliseconds in the body and per-test hooks, including calls to project helpers."
+        },
+        "sharedHookMs": {
+          "type": "number",
+          "description": "Literal milliseconds in enclosing beforeAll and afterAll hooks, shared across tests."
+        },
+        "hasNonLiteral": {
+          "type": "boolean",
+          "description": "At least one recognized wait has a nonliteral or missing duration."
+        },
+        "hasVariableCount": {
+          "type": "boolean",
+          "description": "A wait occurs under a branch or loop, possibly in a helper called there."
+        },
+        "traversalLimited": {
+          "type": "boolean",
+          "description": "Recursion or the helper traversal budget prevented following a call."
+        }
+      },
+      "required": [
+        "perTestMs",
+        "sharedHookMs",
+        "hasNonLiteral",
+        "hasVariableCount",
+        "traversalLimited"
+      ]
     },
     "TestState": {
       "description": "The state the runner applies to a test, after describes and file-level calls are taken into account. `notLoaded`: the runner refuses to load the file, so none of its tests run. Other values may be added in later releases.",

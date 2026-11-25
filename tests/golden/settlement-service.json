@@ -40,12 +40,14 @@
         {
           "name": "unit",
           "testDir": ".",
-          "dependencies": []
+          "dependencies": [],
+          "recording": null
         },
         {
           "name": "integration",
           "testDir": ".",
-          "dependencies": []
+          "dependencies": [],
+          "recording": null
         }
       ]
     }
@@ -362,6 +364,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": 10000,
       "isSlow": false,
       "slowCondition": null,
@@ -450,6 +453,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": 10000,
       "isSlow": false,
       "slowCondition": null,
@@ -538,6 +542,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": 10000,
       "isSlow": false,
       "slowCondition": null,
@@ -626,6 +631,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": 10000,
       "isSlow": false,
       "slowCondition": null,
@@ -714,6 +720,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": 10000,
       "isSlow": false,
       "slowCondition": null,
@@ -802,6 +809,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": 10000,
       "isSlow": false,
       "slowCondition": null,
@@ -890,6 +898,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": 10000,
       "isSlow": false,
       "slowCondition": null,
@@ -978,6 +987,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": 10000,
       "isSlow": false,
       "slowCondition": null,
@@ -1068,6 +1078,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": 10000,
       "isSlow": false,
       "slowCondition": null,
@@ -1158,6 +1169,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": 30000,
       "isSlow": false,
       "slowCondition": null,
@@ -1248,6 +1260,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": 10000,
       "isSlow": false,
       "slowCondition": null,
@@ -1338,6 +1351,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": 10000,
       "isSlow": false,
       "slowCondition": null,
@@ -1428,6 +1442,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": 10000,
       "isSlow": false,
       "slowCondition": null,
@@ -1518,6 +1533,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": 10000,
       "isSlow": false,
       "slowCondition": null,

@@ -2038,7 +2038,7 @@ describe('scan checks that Vitest globals are turned on', () => {
       {
         relativeFilePath: 'vitest.config.ts',
         extends: ['config/default.ts', 'config/index.ts', 'config/playwright.ts', 'config/vitest.ts'],
-        projects: [{ name: '', testDir: '.', dependencies: [] }],
+        projects: [{ name: '', testDir: '.', dependencies: [], recording: null }],
       },
     ]);
     expect(inventory.diagnostics).toEqual([]);

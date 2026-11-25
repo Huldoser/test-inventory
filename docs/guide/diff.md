@@ -76,7 +76,7 @@ change them even in a patch. Rescan both revisions with one tool version when fo
 
 A scan with errors adds a warning: missing tests can look like additions or removals. An unreadable or partial scan
 cannot establish that a test was deleted. Inventories from different frameworks, with duplicate test ids, or not
-matching the complete schema v1 format are refused. Complete records saved before `dependencyGlobs` was added are read with an empty list.
+matching the complete schema v1 format are refused. Complete records saved before `dependencyGlobs` was added are read with an empty list. Older scans without `fixedWaits` or project `recording` read those fields as null.
 
 ## Library and schema
 

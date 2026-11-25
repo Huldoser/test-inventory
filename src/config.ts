@@ -367,7 +367,7 @@ function either(a: Setting | null, b: Setting | null, at: Site): Setting {
   const keys = new Map<string, Setting>();
   for (const key of new Set([...a.keys.keys(), ...b.keys.keys()]))
     keys.set(key, either(child(a, key), child(b, key), at));
-  return { kind: 'object', keys, rest: a.rest === b.rest ? a.rest : unknown(at) };
+  return { kind: 'object', keys, rest: a.rest === b.rest ? a.rest : unknown(at), where: at };
 }
 
 /**
@@ -555,6 +555,25 @@ class ConfigCode {
         break;
       }
       case 'MemberExpression': {
+        // Device presets set browser emulation options and leave recording and other project settings alone.
+        if (this.framework === 'playwright' && expression.computed) {
+          const origin = this.origin(unwrap(expression.object), frame, scopes);
+          if (
+            origin?.name === 'devices' &&
+            ['@playwright/test', 'playwright/test', 'playwright'].includes(origin.source)
+          ) {
+            const fields = [
+              'userAgent',
+              'viewport',
+              'screen',
+              'deviceScaleFactor',
+              'isMobile',
+              'hasTouch',
+              'defaultBrowserType',
+            ];
+            return { kind: 'object', keys: new Map(fields.map((field) => [field, unknown(site)])), rest: null };
+          }
+        }
         if (expression.object.type === 'MetaProperty') return this.importMeta(propertyName(expression), frame, site);
         // A member of an object written in the config, as in `shared.test`, keeps what the scan can't work out in it.
         const name = propertyName(expression);

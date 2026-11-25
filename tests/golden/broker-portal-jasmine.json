@@ -38,7 +38,8 @@
         {
           "name": "",
           "testDir": ".",
-          "dependencies": []
+          "dependencies": [],
+          "recording": null
         }
       ]
     }
@@ -171,6 +172,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": 45000,
       "isSlow": false,
       "slowCondition": null,
@@ -258,6 +260,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": 15000,
       "isSlow": false,
       "slowCondition": null,
@@ -345,6 +348,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": 45000,
       "isSlow": false,
       "slowCondition": null,
