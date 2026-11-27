@@ -2367,8 +2367,8 @@ describe('scanFile', () => {
       expect(result.tests[0]).toMatchObject({
         dependencies: ['orders.spec.ts'],
         hasUnfollowedDependencies: true,
-        dependencyHash: expect.stringMatching(/^[0-9a-f]{16}$/),
       });
+      expect(result.tests[0].dependencyHash).toMatch(/^[0-9a-f]{16}$/);
       expect(result.tests[0].unfollowedDependencies).toHaveLength(1);
       expect(result.tests[1].hasUnfollowedDependencies).toBe(method === 'loadUnit');
       expect(result.diagnostics.filter((item) => item.code === 'internal-error')).toHaveLength(1);
