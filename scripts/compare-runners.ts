@@ -11,6 +11,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { globSync } from 'tinyglobby';
 import { scan, type Framework, type Inventory, type TestRecord } from '../src/index.ts';
+import { matchTitle } from './match-title.ts';
 import { run } from './run.ts';
 
 interface RunnerTest {
@@ -445,24 +446,6 @@ function withoutAt(tag: string): string {
   return tag.replace(/^@/, '');
 }
 
-function exactly(name: string): RegExp {
-  return new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 's');
-}
-
-/**
- * The runner names a title stands for: `.each` titles with `%s` or `$name` become patterns that match any value, and a
- * template literal kept as source text, as a test in a loop has, matches any value of each `${...}`. Mocha gives no
- * line, so names are all it is matched by.
- */
-function titlePattern(test: TestRecord, inTable: boolean): RegExp {
-  const escaped = test.fullName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const formatted = test.isParameterized || inTable ? escaped.replace(/%[sdifjoOp#%]|\\\$[\w.]+/g, '.*') : escaped;
-  const template = test.hasDynamicTitle
-    ? formatted.replace(/`([^`]*)`/g, (_, inner: string) => inner.replace(/\\\$\\\{[^`]*?\\\}/g, '.*'))
-    : formatted;
-  return new RegExp(`^${template}$`, 's');
-}
-
 /** Whether the test is one case of a table or pass of a loop, or in a describe that is, so its title is the runner's. */
 function isExpanded(inventory: Inventory, test: TestRecord): boolean {
   const suites = new Map(inventory.suites.map((suite) => [suite.id, suite]));
@@ -497,13 +480,15 @@ function compare(inventory: Inventory, listed: RunnerTest[]): Difference[] {
   const matched = new Set<RunnerTest>();
   for (const test of inventory.tests) {
     const expanded = isExpanded(inventory, test);
-    const pattern = expanded ? exactly(test.fullName) : titlePattern(test, inDescribeTable(inventory, test));
+    const matches = expanded
+      ? (name: string) => name === test.fullName
+      : matchTitle(test.fullName, test.isParameterized || inDescribeTable(inventory, test), test.hasDynamicTitle);
     // Vitest 3 lists type tests without a location, so those are matched by name, as the cases of one declaration are.
     const candidates = listed.filter(
       (item) =>
         item.file === test.relativeFilePath &&
         // node:test gives lines, but a subtest's is inside its parent's, so the name tells them apart.
-        (item.line === 0 || expanded || framework === 'node' ? pattern.test(item.name) : true) &&
+        (item.line === 0 || expanded || framework === 'node' ? matches(item.name) : true) &&
         (item.line === 0 || (item.line >= test.lineStart && item.line <= test.lineEnd)),
     );
     candidates.forEach((item) => matched.add(item));
@@ -524,7 +509,7 @@ function compare(inventory: Inventory, listed: RunnerTest[]): Difference[] {
     }
     // A diagnostic about the title already says it may differ.
     if (!test.hasDynamicTitle && !explained.has(test.id)) {
-      const wrong = candidates.filter((item) => !pattern.test(item.name));
+      const wrong = candidates.filter((item) => !matches(item.name));
       for (const item of wrong) differences.push({ kind: 'name', ...at, detail: `${test.fullName} / ${item.name}` });
     }
     const status = expectedStatus(test, framework);
