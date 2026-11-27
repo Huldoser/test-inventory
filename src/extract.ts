@@ -1,3 +1,4 @@
+import { bodyAssertion } from './assertion-call.ts';
 import { isBuiltin } from 'node:module';
 import { visitorKeys } from 'oxc-parser';
 import type {
@@ -23,7 +24,7 @@ import {
   type FunctionNode,
 } from './ast.ts';
 import { commonJsExport, exportName, requiredModule } from './frameworks/bindings.ts';
-import { problem, readCount } from './frameworks/common.ts';
+import { problem, readCount, wrappedFunction } from './frameworks/common.ts';
 import type {
   Adapter,
   ApiCall,
@@ -142,6 +143,7 @@ export interface PendingTest {
   /** Run settings from calls in the body, which win over everything around the test. */
   run: RunSettings;
   fixedWaits: FixedWaits;
+  hasAssertionCall: boolean | null;
   expectCount: number;
   expectedAssertions: number | null;
   expectsAssertions: boolean;
@@ -2551,6 +2553,7 @@ class Walker {
       comments: this.commentsAbove(statement.start),
       run: {},
       fixedWaits: noWaits(),
+      hasAssertionCall: null,
       expectCount: 0,
       expectedAssertions: null,
       expectsAssertions: false,
@@ -2564,6 +2567,8 @@ class Walker {
     // A function declared in the file and passed by name runs as the test body too.
     this.countWaits(call, declaration.hashed, test.fixedWaits, false);
     this.withDeclarationBody(declaration, call, (body) => {
+      if (declaration.fn || !call.arguments.some((argument) => wrappedFunction(argument) === body))
+        test.hasAssertionCall = bodyAssertion(body, this.frame.values, this.scopes);
       this.withCase(body, args, () => {
         this.visitCallback(body, {
           ...context,

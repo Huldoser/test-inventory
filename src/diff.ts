@@ -82,6 +82,7 @@ function changed(before: TestRecord, after: TestRecord, hashesComparable: boolea
   return ([...new Set([...Object.keys(before), ...Object.keys(after)])] as (keyof TestRecord)[])
     .filter((key) => {
       if (LOCATION.has(key) || (!hashesComparable && ['bodyHash', 'dependencyHash'].includes(key))) return false;
+      if (key === 'hasAssertionCall' && (before[key] === null || after[key] === null)) return false;
       if (key === 'tags') return stable([...before.tags].sort()) !== stable([...after.tags].sort());
       if (key === 'annotations' || key === 'steps') {
         const content = (test: TestRecord) =>

@@ -486,6 +486,8 @@ export interface TestRecord {
    * around it, once each. Vitest's own context keys, such as `expect` and `task`, are left out.
    */
   fixtures: string[];
+  /** True for a recognized assertion call in the body, false for an inspected body free of calls, null when unknown. */
+  hasAssertionCall: boolean | null;
   /** Calls of `expect()`, `expect.soft()` and `expect.poll()` written in the body, each counted once. */
   expectCount: Count;
   /** Vitest `expect.assertions(n)` in the body. */

@@ -749,6 +749,7 @@
       "fixtures": [
         "page"
       ],
+      "hasAssertionCall": true,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -845,6 +846,7 @@
       "fixtures": [
         "page"
       ],
+      "hasAssertionCall": false,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -943,6 +945,7 @@
       "fixtures": [
         "page"
       ],
+      "hasAssertionCall": false,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -1039,6 +1042,7 @@
       "fixtures": [
         "page"
       ],
+      "hasAssertionCall": false,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -1135,6 +1139,7 @@
       "fixtures": [
         "page"
       ],
+      "hasAssertionCall": false,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -1231,6 +1236,7 @@
       "fixtures": [
         "page"
       ],
+      "hasAssertionCall": false,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -1327,6 +1333,7 @@
       "fixtures": [
         "page"
       ],
+      "hasAssertionCall": false,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -1423,6 +1430,7 @@
       "fixtures": [
         "page"
       ],
+      "hasAssertionCall": null,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -1517,6 +1525,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": false,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -1611,6 +1620,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": false,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -1705,6 +1715,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": false,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -1797,6 +1808,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": false,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -1891,6 +1903,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": false,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -1991,6 +2004,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": null,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -2093,6 +2107,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": null,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -2189,6 +2204,7 @@
       "fixtures": [
         "browserName"
       ],
+      "hasAssertionCall": null,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -2283,6 +2299,7 @@
       "fixtures": [
         "account"
       ],
+      "hasAssertionCall": true,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -2377,6 +2394,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": false,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -2471,6 +2489,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": false,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -2563,6 +2582,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": false,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -2657,6 +2677,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": false,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -2751,6 +2772,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": false,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -2845,6 +2867,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": false,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -2941,6 +2964,7 @@
       "fixtures": [
         "page"
       ],
+      "hasAssertionCall": null,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -3035,6 +3059,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": false,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -3129,6 +3154,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": null,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -3223,6 +3249,7 @@
       "fixtures": [
         "orderTicket"
       ],
+      "hasAssertionCall": true,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,

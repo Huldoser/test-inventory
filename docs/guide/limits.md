@@ -45,6 +45,8 @@ A `config-value-unknown` error says tests may be missing. No candidates are infe
 are also unknown; use explicit globs. See [Playwright](/frameworks/playwright#configuration-and-limits) and
 [Vitest](/frameworks/vitest#configuration-and-limits).
 
+A test with `hasAssertionCall: null` may assert through a helper, wrapper or conditional path. The field describes source inside the test body and does not establish that an assertion passed at runtime.
+
 Setup files are tracked for dependencies and hashes, not executed to discover arbitrary runtime effects.
 `expectCount`, `steps` and `fixtures` inspect the test function only: assertions and steps inside page objects or
 helpers, and fixtures established by other or automatic fixtures, are not in them. A test function a wrapper call

@@ -902,6 +902,7 @@ class RecordBuilder {
         ),
       ]),
       fixtures: unique([...declaration.fixtures, ...[...scopes].reverse().flatMap((scope) => scope.hookFixtures)]),
+      hasAssertionCall: pending.hasAssertionCall,
       expectCount: pending.expectCount,
       expectedAssertions: pending.expectedAssertions,
       expectsAssertions: pending.expectsAssertions,

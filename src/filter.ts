@@ -103,6 +103,7 @@ const TEST_KEYS = Object.keys({
   retriesConfigText: true,
   repeatsConfigText: true,
   fixtures: true,
+  hasAssertionCall: true,
   expectCount: true,
   expectedAssertions: true,
   expectsAssertions: true,

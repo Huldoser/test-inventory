@@ -59,7 +59,9 @@ export function checkInventory(value: unknown, name: string): Inventory {
     value = {
       ...value,
       tests: value.tests.map((test: unknown) =>
-        test && typeof test === 'object' ? { dependencyGlobs: [], fixedWaits: null, ...test } : test,
+        test && typeof test === 'object'
+          ? { dependencyGlobs: [], fixedWaits: null, hasAssertionCall: null, ...test }
+          : test,
       ),
     };
   }

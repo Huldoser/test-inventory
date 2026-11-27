@@ -954,6 +954,7 @@
       "fixtures": [
         "alertsPage"
       ],
+      "hasAssertionCall": null,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -1057,6 +1058,7 @@
       "fixtures": [
         "alertsPage"
       ],
+      "hasAssertionCall": null,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -1160,6 +1162,7 @@
       "fixtures": [
         "alertsPage"
       ],
+      "hasAssertionCall": null,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -1264,6 +1267,7 @@
       "fixtures": [
         "backtestPage"
       ],
+      "hasAssertionCall": null,
       "expectCount": 2,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -1368,6 +1372,7 @@
       "fixtures": [
         "backtestPage"
       ],
+      "hasAssertionCall": null,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -1478,6 +1483,7 @@
       "fixtures": [
         "backtestPage"
       ],
+      "hasAssertionCall": null,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -1581,6 +1587,7 @@
         "loginPage",
         "page"
       ],
+      "hasAssertionCall": null,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -1683,6 +1690,7 @@
       "fixtures": [
         "loginPage"
       ],
+      "hasAssertionCall": null,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -1791,6 +1799,7 @@
       "fixtures": [
         "loginPage"
       ],
+      "hasAssertionCall": null,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -1896,6 +1905,7 @@
         "loginPage",
         "context"
       ],
+      "hasAssertionCall": null,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -2003,6 +2013,7 @@
         "orderTicket",
         "portfolioPage"
       ],
+      "hasAssertionCall": null,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -2110,6 +2121,7 @@
         "orderTicket",
         "portfolioPage"
       ],
+      "hasAssertionCall": null,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -2218,6 +2230,7 @@
         "orderTicket",
         "blotter"
       ],
+      "hasAssertionCall": null,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -2327,6 +2340,7 @@
         "orderTicket",
         "blotter"
       ],
+      "hasAssertionCall": null,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -2441,6 +2455,7 @@
         "browserName",
         "orderTicket"
       ],
+      "hasAssertionCall": null,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -2548,6 +2563,7 @@
         "orderTicket",
         "blotter"
       ],
+      "hasAssertionCall": null,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -2655,6 +2671,7 @@
         "orderTicket",
         "blotter"
       ],
+      "hasAssertionCall": null,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -2760,6 +2777,7 @@
       "fixtures": [
         "orderTicket"
       ],
+      "hasAssertionCall": null,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -2866,6 +2884,7 @@
         "orderTicket",
         "blotter"
       ],
+      "hasAssertionCall": null,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -2985,6 +3004,7 @@
       "fixtures": [
         "blotter"
       ],
+      "hasAssertionCall": null,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -3089,6 +3109,7 @@
       "fixtures": [
         "blotter"
       ],
+      "hasAssertionCall": null,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -3193,6 +3214,7 @@
       "fixtures": [
         "portfolioPage"
       ],
+      "hasAssertionCall": null,
       "expectCount": 2,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -3295,6 +3317,7 @@
       "fixtures": [
         "portfolioPage"
       ],
+      "hasAssertionCall": null,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -3401,6 +3424,7 @@
         "portfolioPage",
         "blotter"
       ],
+      "hasAssertionCall": null,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -3503,6 +3527,7 @@
       "fixtures": [
         "watchlistPage"
       ],
+      "hasAssertionCall": null,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -3606,6 +3631,7 @@
         "watchlistPage",
         "context"
       ],
+      "hasAssertionCall": null,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -3709,6 +3735,7 @@
       "fixtures": [
         "watchlistPage"
       ],
+      "hasAssertionCall": null,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -3813,6 +3840,7 @@
       "fixtures": [
         "watchlistPage"
       ],
+      "hasAssertionCall": null,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -3915,6 +3943,7 @@
       "fixtures": [
         "watchlistPage"
       ],
+      "hasAssertionCall": null,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -4017,6 +4046,7 @@
       "fixtures": [
         "watchlistPage"
       ],
+      "hasAssertionCall": null,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -4120,6 +4150,7 @@
         "watchlistPage",
         "page"
       ],
+      "hasAssertionCall": null,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,

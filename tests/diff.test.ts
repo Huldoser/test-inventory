@@ -255,7 +255,7 @@ it('reads complete saved inventories that predate the cost fields without changi
   });
   const legacy = JSON.parse(
     JSON.stringify(before, (key, value: unknown) =>
-      ['fixedWaits', 'recording', 'dependencyGlobs'].includes(key) ? undefined : value,
+      ['fixedWaits', 'recording', 'dependencyGlobs', 'hasAssertionCall'].includes(key) ? undefined : value,
     ),
   ) as Inventory;
   expect(diffInventories(legacy, before).summary.unchanged).toBe(2);

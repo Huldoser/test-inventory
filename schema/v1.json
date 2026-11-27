@@ -1227,6 +1227,13 @@
           },
           "description": "Names the test function takes from its context, then those of the `beforeEach`, `afterEach` and `aroundEach` hooks around it, once each. Vitest's own context keys, such as `expect` and `task`, are left out."
         },
+        "hasAssertionCall": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "True for a recognized assertion call in the body, false for an inspected body free of calls, null when unknown."
+        },
         "expectCount": {
           "type": "integer",
           "minimum": 0,
@@ -1378,6 +1385,7 @@
         "retriesConfigText",
         "repeatsConfigText",
         "fixtures",
+        "hasAssertionCall",
         "expectCount",
         "expectedAssertions",
         "expectsAssertions",
