@@ -16,6 +16,8 @@ export interface InventoryFilter {
   only?: boolean;
   /** Keeps non-active tests without a reason, including expected failures and conditional states; excludes notLoaded. */
   withoutReason?: boolean;
+  /** Keeps tests whose effective state has no condition, including unconditional states inherited from suites. */
+  unconditional?: boolean;
   /**
    * Keeps the tests a change to one of these files can affect: those whose `dependencies` include it, and those that
    * reach a matching module glob or code the scan can't follow (`hasUnfollowedDependencies`). Paths are from the project root, as
@@ -36,6 +38,7 @@ const FILTER_KEYS: readonly string[] = [
   'grep',
   'only',
   'withoutReason',
+  'unconditional',
   'related',
 ] satisfies (keyof InventoryFilter)[];
 
@@ -153,6 +156,7 @@ export function matcher(filter: InventoryFilter): (test: TestRecord) => boolean 
   const tags = list(checked.tags, 'filter.tags', null);
   const grep = pattern(checked.grep);
   const only = flag(checked.only, 'filter.only');
+  const unconditional = flag(checked.unconditional, 'filter.unconditional');
   const withoutReason = flag(checked.withoutReason, 'filter.withoutReason');
   // Written as a shell or Windows may write them, as `./pages/order-ticket.ts` or `pages\\order-ticket.ts`.
   const related =
@@ -176,6 +180,7 @@ export function matcher(filter: InventoryFilter): (test: TestRecord) => boolean 
     (tags.length === 0 || test.tags.some((tag) => tags.includes(tag))) &&
     (grep === null || grep.test(test.fullName)) &&
     (!only || test.isOnly) &&
+    (!unconditional || !test.isConditional) &&
     (!withoutReason || (!test.isActive && !test.isNotLoaded && test.reason === null)) &&
     (related === null ||
       test.hasUnfollowedDependencies ||
