@@ -55,6 +55,7 @@ export type DiagnosticCode =
   | 'unresolved-tag'
   | 'unresolved-annotation'
   | 'unresolved-cases'
+  | 'unresolved-iterator'
   | 'cases-not-expanded'
   | 'test-in-loop'
   | 'dynamic-title'

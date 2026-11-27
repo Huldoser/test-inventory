@@ -1937,6 +1937,25 @@ class Walker {
             parameters?: InitializingParameters,
           ): Resolved | Thrown => {
             this.scopes.splice(0, this.scopes.length, ...scopes, fn, ...around);
+            if (node.type === 'Identifier' && readValue) {
+              const declaration = frame.values.declarationOf(node.name, this.scopes);
+              // A later lexical initializer in this generator cannot have run. An enclosing helper may have run already.
+              if (
+                declaration?.type === 'VariableDeclarator' &&
+                declaration.end >= node.end &&
+                around.some(
+                  (scope) =>
+                    scope.type === 'BlockStatement' &&
+                    scope.body.some(
+                      (statement) =>
+                        statement.type === 'VariableDeclaration' &&
+                        statement.kind !== 'var' &&
+                        statement.declarations.includes(declaration),
+                    ),
+                )
+              )
+                return { thrown: { ok: false, importedFrom: null } };
+            }
             this.visit(node, {
               ...context,
               parameters: parameters ?? use.parameters,
@@ -1992,6 +2011,17 @@ class Walker {
               );
               if (method === 'spread') collect(step);
               return { position: step.position, outcome: step.outcome, value: step.result };
+            },
+            reportUnknownDelegate: (operand: Expression) => {
+              const source = snippet(this.text(operand));
+              this.report(
+                problem(
+                  'unresolved-iterator',
+                  operand,
+                  `Cannot determine what ${source} yields or whether iteration throws. Check the iterable used during Jasmine registration for the collected specs and their titles.`,
+                  source,
+                ),
+              );
             },
             spreadDelegate:
               method === 'spread'

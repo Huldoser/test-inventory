@@ -122,6 +122,7 @@ interface GeneratorEnvironment {
   enterCall: (name: string, scopes: readonly Node[]) => void;
   iteratorOf: (operand: Expression, scopes: readonly Node[]) => Resolved | undefined;
   resumeDelegate: (iterator: Resolved, method: IteratorMethod, value: Resolved, handlesThrow: boolean) => GeneratorStep;
+  reportUnknownDelegate: (operand: Expression) => void;
   spreadDelegate?: (operand: Expression, scopes: readonly Node[]) => GeneratorStep['outcome'];
 }
 
@@ -131,7 +132,16 @@ export function stepGenerator(
   position: IteratorPosition | undefined,
   method: IteratorMethod,
   argument: Resolved,
-  { locals, evaluate, bindCatch, enterCall, iteratorOf, resumeDelegate, spreadDelegate }: GeneratorEnvironment,
+  {
+    locals,
+    evaluate,
+    bindCatch,
+    enterCall,
+    iteratorOf,
+    resumeDelegate,
+    reportUnknownDelegate,
+    spreadDelegate,
+  }: GeneratorEnvironment,
 ): GeneratorStep {
   const { operands } = locals;
   if (position === 'running') return { position, outcome: 'throw', value: unresolved };
@@ -253,12 +263,18 @@ export function stepGenerator(
         if (receive) operands.set(receive, omitted);
         if (spreadDelegate) {
           const outcome = spreadDelegate(iterable, scopes);
-          if (outcome === 'unknown') return unknownStep();
+          if (outcome === 'unknown') {
+            reportUnknownDelegate(iterable);
+            return unknownStep();
+          }
           method = outcome;
           value = unresolved;
           continue;
         }
-        if (!result.ok) return unknownStep();
+        if (!result.ok) {
+          reportUnknownDelegate(iterable);
+          return unknownStep();
+        }
         if (typeof result.value !== 'string' && !Array.isArray(result.value)) {
           method = 'throw';
           value = unresolved;
