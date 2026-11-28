@@ -294,6 +294,7 @@ interface Context {
    * are collected, for calls from tests and hooks, and its tests and describes are not recorded again.
    */
   quiet: boolean;
+  evaluateMethodGuards?: boolean;
   /** The outermost helper call being walked from the file or a describe; null outside one. */
   registeredBy: Node | null;
 }
@@ -844,6 +845,33 @@ class Walker {
     )
       this.collectImport(node, context);
     switch (node.type) {
+      case 'AssignmentExpression': {
+        if (node.left.type !== 'MemberExpression') break;
+        const methods = this.frame.adapter.methodsOf?.(node.left.object, this.scopes);
+        const name = propertyName(node.left);
+        if (!methods || name === null) break;
+        const value = unwrap(node.right);
+        const inline = node.operator === '=' && isFunctionNode(value);
+        if (!context.test && !context.hookScope && !context.helper) {
+          if (inline && !context.isInCondition) methods.set(name, value);
+          else methods.delete(name);
+        }
+        if (inline) return;
+        break;
+      }
+      case 'UnaryExpression': {
+        if (
+          node.operator === 'delete' &&
+          node.argument.type === 'MemberExpression' &&
+          !context.test &&
+          !context.hookScope &&
+          !context.helper
+        ) {
+          const name = propertyName(node.argument);
+          if (name !== null) this.frame.adapter.methodsOf?.(node.argument.object, this.scopes)?.delete(name);
+        }
+        break;
+      }
       case 'AwaitExpression': {
         this.visit(node.argument, context);
         const registration = context.registration;
@@ -857,8 +885,10 @@ class Walker {
       }
       case 'CallExpression': {
         if (context.test && !context.quiet) this.expectCall(node, context.test);
-        const helper = this.helperCall(node, context);
-        if (this.call(node, context) || this.loopCall(node, context)) return;
+        const callee = unwrap(node.callee);
+        const method = callee.type === 'MemberExpression' ? this.assignedMethod(callee) : undefined;
+        const helper = this.helperCall(node, context, method);
+        if (!method && (this.call(node, context) || this.loopCall(node, context))) return;
         if (!helper) {
           for (const child of childNodes(node)) {
             this.visit(child, context);
@@ -876,7 +906,12 @@ class Walker {
         if (stopped) this.walkedAtCall.add(helper.fn);
         else {
           if (stopped === null) for (const arg of node.arguments) this.visit(arg, context);
-          this.walkAtCall(helper, node, context, stopped !== null);
+          this.walkAtCall(
+            helper,
+            node,
+            method ? { ...context, evaluateMethodGuards: true } : context,
+            stopped !== null,
+          );
         }
         return;
       }
@@ -884,9 +919,17 @@ class Walker {
       case 'ConditionalExpression': {
         // In-source tests sit inside `if (import.meta.vitest)`, which is how they are written, not a condition.
         if (node.type === 'IfStatement' && isImportMetaVitest(node.test)) break;
+        if (node.type === 'IfStatement' && this.installMissingMethod(node, context)) return;
         const condition = this.text(node.test);
         this.visit(node.test, context);
         const known = this.known(node.test, context);
+        if (
+          context.evaluateMethodGuards &&
+          !known &&
+          node.type === 'ConditionalExpression' &&
+          this.conditionalRegistration(node, context, condition)
+        )
+          return;
         this.visitBranch(node.consequent, context, condition, known && Boolean(known.value));
         if (node.alternate) this.visitBranch(node.alternate, context, `!(${condition})`, known && !known.value);
         return;
@@ -1136,7 +1179,10 @@ class Walker {
    */
   private known(test: Expression, context: Context): { value: Value } | null {
     if (
-      (!this.options.expandCases && !this.options.collectImports && !context.registration) ||
+      (!this.options.expandCases &&
+        !this.options.collectImports &&
+        !context.registration &&
+        !context.evaluateMethodGuards) ||
       context.test ||
       context.hookScope
     )
@@ -1178,8 +1224,9 @@ class Walker {
       if (!thenLeaves && !elseLeaves) continue;
       const known = this.known(statement.test, current);
       const taken = known && (known.value ? thenLeaves : elseLeaves);
-      if ((taken && this.options.expandCases) || (thenLeaves && elseLeaves)) return;
-      if (known && (this.options.expandCases || (context.registration && !taken))) continue;
+      if ((taken && (this.options.expandCases || context.evaluateMethodGuards)) || (thenLeaves && elseLeaves)) return;
+      if (known && (this.options.expandCases || context.evaluateMethodGuards || (context.registration && !taken)))
+        continue;
       const condition = this.text(statement.test);
       current = this.guarded(current, thenLeaves ? `!(${condition})` : condition);
       if (taken) current.skipImports = true;
@@ -1297,7 +1344,7 @@ class Walker {
   }
 
   private visitBranch(node: Node, context: Context, guard: string, selected: boolean | null): void {
-    if (selected !== null && (this.options.expandCases || context.evaluatingArgument)) {
+    if (selected !== null && (this.options.expandCases || context.evaluatingArgument || context.evaluateMethodGuards)) {
       if (selected) this.visit(node, context);
       return;
     }
@@ -1521,25 +1568,27 @@ class Walker {
     return true;
   }
 
+  private classify(call: CallExpression, context: Context): ApiCall | null {
+    return this.frame.adapter.classify(call, {
+      scopes: this.scopes,
+      testContext: context.testContext,
+      inTest: context.test !== null,
+      inBody: context.test !== null || context.hookScope !== null,
+      passedDown: context.scope.suite?.declaration.passesDown ?? null,
+      handlesRegistrationError: !!context.registration && context.handlesRegistrationError,
+      returnsOf: (name, scopes) => this.returnsOf(name, scopes),
+    });
+  }
+
   private call(call: CallExpression, context: Context): boolean {
-    const classify = () =>
-      this.frame.adapter.classify(call, {
-        scopes: this.scopes,
-        testContext: context.testContext,
-        inTest: context.test !== null,
-        inBody: context.test !== null || context.hookScope !== null,
-        passedDown: context.scope.suite?.declaration.passesDown ?? null,
-        handlesRegistrationError: !!context.registration && context.handlesRegistrationError,
-        returnsOf: (name, scopes) => this.returnsOf(name, scopes),
-      });
-    const api = classify();
+    const api = this.classify(call, context);
     if (!api) return false;
     const revision = this.argumentRevision;
     if (this.registrationArguments(call, context)) return true;
     // A spread or an explicit iterator step can supply a title during argument evaluation.
     return this.handle(
       call,
-      revision === this.argumentRevision ? api : (classify() as ApiCall),
+      revision === this.argumentRevision ? api : (this.classify(call, context) as ApiCall),
       this.currentScope(context),
     );
   }
@@ -1669,12 +1718,82 @@ class Walker {
     return frame.values.functionOf(name, scopes);
   }
 
+  /** A registration method installed only if it is missing, such as an optional Mocha extension. */
+  private installMissingMethod(node: Extract<Node, { type: 'IfStatement' }>, context: Context): boolean {
+    const test = node.test;
+    if (
+      !this.frame.adapter.methodsOf ||
+      test.type !== 'BinaryExpression' ||
+      !['!==', '!='].includes(test.operator) ||
+      test.right.type !== 'Literal' ||
+      test.right.value !== 'function' ||
+      test.left.type !== 'UnaryExpression' ||
+      test.left.operator !== 'typeof' ||
+      test.left.argument.type !== 'MemberExpression'
+    )
+      return false;
+    const member = test.left.argument;
+    const name = propertyName(member);
+    const methods = this.frame.adapter.methodsOf(member.object, this.scopes);
+    if (name === null || !methods || name === 'only' || name === 'skip' || name in Function.prototype) return false;
+    const statements = node.consequent.type === 'BlockStatement' ? node.consequent.body : [node.consequent];
+    const statement = statements[0];
+    if (statements.length !== 1 || statement.type !== 'ExpressionStatement') return false;
+    const assignment = statement.expression;
+    if (
+      assignment.type !== 'AssignmentExpression' ||
+      assignment.operator !== '=' ||
+      assignment.left.type !== 'MemberExpression' ||
+      propertyName(assignment.left) !== name ||
+      this.frame.adapter.methodsOf(assignment.left.object, this.scopes) !== methods ||
+      !isFunctionNode(unwrap(assignment.right))
+    )
+      return false;
+    if (!methods.has(name)) this.visit(node.consequent, context);
+    else if (node.alternate) this.visit(node.alternate, context);
+    return true;
+  }
+
+  /** A method choosing to register or skip the same declaration still creates one test. */
+  private conditionalRegistration(
+    node: Extract<Node, { type: 'ConditionalExpression' }>,
+    context: Context,
+    guard: string,
+  ): boolean {
+    const yes = node.consequent;
+    const no = node.alternate;
+    if (yes.type !== 'CallExpression' || no.type !== 'CallExpression' || yes.arguments.length !== no.arguments.length)
+      return false;
+    const source = this.frame.parsed.source;
+    if (
+      !yes.arguments.every(
+        (arg, i) => source.slice(arg.start, arg.end) === source.slice(no.arguments[i].start, no.arguments[i].end),
+      )
+    )
+      return false;
+    const yesTest = this.classify(yes, context);
+    const noTest = this.classify(no, context);
+    if (yesTest?.kind !== 'test' || noTest?.kind !== 'test' || yesTest.isOnly !== noTest.isOnly) return false;
+    const skipYes = yesTest.states.length !== 0;
+    const skipped = skipYes ? yesTest : noTest;
+    const active = skipYes ? noTest : yesTest;
+    const skip = skipped.states.at(0);
+    if (active.states.length !== 0 || skip?.state !== 'skip') return false;
+    const states = [{ ...skip, condition: skipYes ? guard : `!(${guard})` }];
+    return this.handle(skipYes ? yes : no, { ...skipped, states }, context);
+  }
+
+  private assignedMethod(member: Extract<Node, { type: 'MemberExpression' }>): FunctionNode | undefined {
+    const name = propertyName(member);
+    return name === null ? undefined : this.frame.adapter.methodsOf?.(member.object, this.scopes)?.get(name);
+  }
+
   /**
    * Records a call to a function declared in the file. A call from the file or a describe returns the function, to be
    * walked there: its tests are registered in the describe around the call, and what it sets applies there. A call
    * from a test, a hook or another function is applied later, through the states the function sets.
    */
-  private helperCall(call: CallExpression, context: Context): Callee | null {
+  private helperCall(call: CallExpression, context: Context, method: FunctionNode | undefined): Callee | null {
     const callee = unwrap(call.callee);
     const runsHere = !context.test && !context.hookScope && !context.helper && this.callStack.length < MAX_DEPTH;
     if (
@@ -1689,7 +1808,8 @@ class Walker {
       const member = propertyName(callee);
       if (!runsHere || member === null) return null;
       let imported: Callee | null = null;
-      if (object.type === 'Identifier') {
+      if (method) imported = { fn: method, frame: this.frame };
+      else if (object.type === 'Identifier') {
         imported = this.importedFunction(object.name, this.scopes, this.frame, member);
       } else {
         const source = requiredModule(object);

@@ -81,6 +81,9 @@ Glob lookup follows Mocha's character classes and extended patterns. A single-ch
 also participates in Mocha's extension lookup when the named path does not exist.
 Ignore and exclude patterns support negated character classes such as `test/[!a].js` and extended patterns such as `test/!(orders).js`.
 
+A file can assign a custom registration method to a Mocha function. For example, a call to `it.cond` follows the
+inline function the file assigned to `it.cond` and binds the supplied test title and condition.
+
 The config's `timeout`, `retries` and `forbid-only` are read. Runtime or package-provided settings remain unknown.
 `this.skip()` is read from source; whether a conditional call actually skips a test needs a run.
 

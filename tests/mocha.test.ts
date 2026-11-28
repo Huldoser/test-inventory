@@ -7,6 +7,122 @@ function states(inventory: Inventory): [string, string, boolean][] {
 }
 
 describe('Mocha globals and imports', () => {
+  it('registers tests when a custom method assigned to it is called', () => {
+    const inventory = scanMocha(`
+it.cond = function (title, enabled, body) {
+  if (enabled) it(title, body);
+};
+it.unused = () => it('charges the dormant account', () => {});
+describe('trading fees', () => {
+  it.cond('rounds the closing fee', true, () => {});
+  it.cond('waives the opening fee', false, () => {});
+});
+`);
+    expect(states(inventory)).toEqual([['trading fees > rounds the closing fee', 'active', false]]);
+    expect(codes(inventory)).toEqual([]);
+  });
+
+  it('installs a missing helper once and shares the BDD aliases at registration', () => {
+    const inventory = scanMocha(`
+if (typeof it.withFees !== 'function') {
+  global.it.withFees = (name, charge) => charge ? specify(name, () => {}) : it.skip(name);
+}
+if (typeof specify.withFees != 'function') it.withFees = () => it('uses duplicate setup');
+else it('keeps the first fee policy', () => {});
+specify.withFees('charges the broker', true);
+it.withFees('waives commissions', false);
+`);
+    expect(states(inventory)).toEqual([
+      ['keeps the first fee policy', 'active', false],
+      ['charges the broker', 'active', false],
+      ['waives commissions', 'skip', false],
+    ]);
+    expect(codes(inventory)).toEqual([]);
+  });
+
+  it('reports one conditional skip when a custom method registers the same test on both paths', () => {
+    const inventory = scanMocha(`
+it.withFeed = (name, live, fn) => live ? it(name, fn) : it.skip(name, fn);
+it.withFeed('streams the last trade', process.env.LIVE_QUOTES, () => {});
+it.offline = (name, live, fn) => live ? it.skip(name, fn) : it(name, fn);
+it.offline('buffers order updates', process.env.LIVE_QUOTES, () => {});
+`);
+    expect(inventory.tests.map((test) => [test.title, test.state, test.isConditional, test.condition])).toEqual([
+      ['streams the last trade', 'skip', true, '!(live)'],
+      ['buffers order updates', 'skip', true, 'live'],
+    ]);
+    expect(codes(inventory)).toEqual([]);
+  });
+
+  it('keeps a project helper on its Mocha receiver and leaves runtime-only setup alone', () => {
+    const inventory = scanMocha(`
+import { it as trade } from 'mocha';
+trade.open = name => trade(name, () => {});
+function unused() { it.open = name => it.skip(name); }
+trade.open('fills the order');
+if (typeof it.open !== 'function') { it.open = name => it(name, () => {}); }
+if (typeof it.open !== 'function') it.open = () => it('overrides the open order');
+it.open('opens the market');
+it('settles at close', () => {
+  const it = {};
+  it.open = () => {};
+  delete it.open;
+});
+`);
+    expect(states(inventory)).toEqual([
+      ['fills the order', 'active', false],
+      ['opens the market', 'active', false],
+      ['settles at close', 'active', false],
+    ]);
+    expect(codes(inventory)).toEqual([]);
+  });
+
+  it('keeps other guards and different conditional registrations distinct', () => {
+    const inventory = scanMocha(`
+if (typeof it.skip !== 'function') recordSetup();
+if (typeof it.beforeOpen !== 'function') { recordSetup(); recordClose(); }
+if (typeof it.afterOpen !== 'function') recordSetup();
+delete global[unknownRunner].afterOpen;
+it.routes = (market, fn) => {
+  market ? notify() : null;
+  market ? it('opens the market', fn) : it('halts the market', fn);
+  market ? recordOpen(fn) : recordClose(fn);
+  market ? it('quotes the spread', fn) : specify('quotes the spread', fn);
+};
+it.routes(process.env.MARKET, () => {});
+`);
+    expect(inventory.tests.map((test) => test.title)).toEqual([
+      'opens the market',
+      'halts the market',
+      'quotes the spread',
+      'quotes the spread',
+    ]);
+  });
+
+  it('uses the current method and refuses a deleted or non-callable method', () => {
+    const inventory = scanMocha(`
+it['settle'] = (name) => it(name, () => {});
+it.settle('posts the matching fill');
+it.settle = (name) => it.skip(name);
+it.settle('defers a late fill');
+delete it[method];
+delete it.settle;
+it.settle('rejects a stale fill', () => {});
+`);
+    expect(inventory.tests.map((test) => test.fullName)).toEqual([
+      'posts the matching fill',
+      'defers a late fill',
+      'rejects a stale fill',
+    ]);
+    expect(codes(inventory)).toEqual(['invalid-chain']);
+    const replaced = scanMocha(`
+it.settle = (name) => it(name);
+it.settle = 0;
+it.settle('rejects a stale fill', () => {});
+`);
+    expect(codes(replaced)).toEqual(['invalid-chain']);
+  });
+
   it('reads the BDD globals, their skip and only forms, and a test without a function as pending', () => {
     const inventory = scanMocha(`
 describe('order ticket', () => {

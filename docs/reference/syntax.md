@@ -166,13 +166,19 @@ Mocha 10.0 and newer.
 `xit`, `xspecify`, `xdescribe` and `xcontext` are `.skip`. Mocha's QUnit and exports interfaces, and a `ui` that names
 a package, are reported on the config with a `config-value-unknown` warning, and the files are read as BDD.
 
+The scan follows a custom method assigned directly to a Mocha function in the file, such as
+`it.cond = (name, enabled, fn) => { if (enabled) it(name, fn) }`. Each call supplies its own arguments.
+The scanner follows inline function assignments and replacements, literal property deletions, and an assignment
+guarded by a check that the same method has not been installed. A method that chooses between registering and
+skipping the same test with a ternary expression produces one conditional skip when the condition remains unknown.
+
 ### Calls
 
 | Call                                                                               | Read as                                                                                                                                                                                                                                                           |
 | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `it(title, fn)`, `specify(title, fn)`                                              | A test.                                                                                                                                                                                                                                                           |
 | `it(title)` without a function                                                     | A skipped test: Mocha reports it as pending.                                                                                                                                                                                                                      |
-| `.only`, `.skip`                                                                   | `isOnly`, or a skipped test or describe. Any other member, as `it.concurrent`, is an `invalid-chain` error: Mocha stops before it runs any test, in this file or any other.                                                                                       |
+| `.only`, `.skip`                                                                   | `isOnly`, or a skipped test or describe. An undefined method such as `it.concurrent` is an `invalid-chain` error and Mocha stops loading tests.                                                                                                                   |
 | `describe(title, fn)`, `context(title, fn)`                                        | A describe. An async callback is allowed, as Mocha allows it.                                                                                                                                                                                                     |
 | `describe(title)` without a function                                               | A `test-without-body` error: Mocha stops before it runs any test. `describe.skip(title)` is allowed.                                                                                                                                                              |
 | `it()`, `describe()` without a title                                               | A `test-without-body` error: Mocha stops before it runs any test.                                                                                                                                                                                                 |
