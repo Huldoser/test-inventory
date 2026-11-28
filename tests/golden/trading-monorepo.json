@@ -38,7 +38,8 @@
         {
           "name": "broker-gateway",
           "testDir": "packages/broker-gateway",
-          "dependencies": []
+          "dependencies": [],
+          "recording": null
         }
       ]
     },
@@ -49,7 +50,8 @@
         {
           "name": "market-data",
           "testDir": "packages/market-data",
-          "dependencies": []
+          "dependencies": [],
+          "recording": null
         }
       ]
     },
@@ -62,7 +64,8 @@
         {
           "name": "risk",
           "testDir": "packages/risk",
-          "dependencies": []
+          "dependencies": [],
+          "recording": null
         }
       ]
     }
@@ -329,6 +332,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -343,6 +347,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": true,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -418,6 +423,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -432,6 +438,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": true,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -507,6 +514,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -521,6 +529,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": true,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -596,6 +605,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -610,6 +620,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": true,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -685,6 +696,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -699,6 +711,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": true,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -775,6 +788,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -789,6 +803,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": true,
       "expectCount": 2,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -865,6 +880,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -879,6 +895,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": true,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -954,6 +971,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -968,6 +986,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": null,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,

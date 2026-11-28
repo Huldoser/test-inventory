@@ -1,3 +1,4 @@
+import { bodyAssertion } from './assertion-call.ts';
 import { isBuiltin } from 'node:module';
 import { visitorKeys } from 'oxc-parser';
 import type {
@@ -17,12 +18,13 @@ import {
   isImportMetaVitest,
   isReference,
   propertyName,
+  propertyKey,
   returnValues,
   unwrap,
   type FunctionNode,
 } from './ast.ts';
 import { commonJsExport, exportName, requiredModule } from './frameworks/bindings.ts';
-import { problem, readCount } from './frameworks/common.ts';
+import { problem, readCount, wrappedFunction } from './frameworks/common.ts';
 import type {
   Adapter,
   ApiCall,
@@ -41,7 +43,7 @@ import type {
 import { omitted, stepGenerator, type IteratorMethod, type IteratorPosition, type Thrown } from './generator-steps.ts';
 import type { ParsedFile } from './parse.ts';
 import { snippet, splitLines, type SourceText } from './source.ts';
-import type { Annotation, HookCounts, Step } from './types.ts';
+import type { Annotation, FixedWaits, HookCounts, Step } from './types.ts';
 import {
   bindingNames,
   isScopeNode,
@@ -66,6 +68,7 @@ export interface Scope {
   hooks: HookCounts;
   /** Run settings from `beforeEach` hooks in the scope, which run before each test in it and win over the scope's own. */
   hookRun: RunSettings;
+  fixedWaits: FixedWaits;
   /** Fixtures of the hooks in the scope that run around each test. */
   hookFixtures: string[];
   /** Fixtures of every hook in the scope, `beforeAll` and `afterAll` too, which set up what its tests run. */
@@ -139,6 +142,8 @@ export interface PendingTest {
   comments: string[];
   /** Run settings from calls in the body, which win over everything around the test. */
   run: RunSettings;
+  fixedWaits: FixedWaits;
+  hasAssertionCall: boolean | null;
   expectCount: number;
   expectedAssertions: number | null;
   expectsAssertions: boolean;
@@ -161,6 +166,7 @@ export interface ExtractOptions {
   collectImports?: boolean;
   /** Whether this local import still needs to run in the collecting Playwright process. */
   initializeModule?: (file: string) => boolean;
+  playwright: boolean;
   /** One test or describe per case of a table and per pass of a loop whose values the scan can work out. */
   expandCases: boolean;
   /** Vitest's `[major, minor]`, whose rules give each case its title; null for the newest rules. */
@@ -366,6 +372,19 @@ interface HelperCall {
   guards: string[];
 }
 
+const VARIABLE_WAIT_PATHS = new Set<Node['type']>([
+  'IfStatement',
+  'ConditionalExpression',
+  'LogicalExpression',
+  'SwitchCase',
+  'CatchClause',
+  'ForStatement',
+  'ForOfStatement',
+  'ForInStatement',
+  'WhileStatement',
+  'DoWhileStatement',
+  'ChainExpression',
+]);
 const LOOP_METHODS = new Set(['forEach', 'map']);
 
 /** A declaration as the walk records it: one case of its table, with its index and arguments, or the whole of it. */
@@ -596,6 +615,10 @@ export function initializesLocalModule(source: string): boolean {
   return source !== '@playwright/test' && source !== 'playwright/test' && !isBuiltin(source);
 }
 
+function noWaits(): FixedWaits {
+  return { perTestMs: 0, sharedHookMs: 0, hasNonLiteral: false, hasVariableCount: false, traversalLimited: false };
+}
+
 class Walker {
   private readonly scopes: Node[] = [];
   private readonly parents: Node[] = [];
@@ -674,6 +697,7 @@ class Walker {
       details: { tags: adapter.fileTags, annotations: [], locks: [], meta: null, run: {} },
       hooks: noHooks(),
       hookRun: {},
+      fixedWaits: noWaits(),
       hookFixtures: [],
       setupFixtures: [],
       takesAllFixtures: false,
@@ -1658,6 +1682,13 @@ class Walker {
         // A function with a name registers its hooks where it is called, not where it is written.
         if (!context.hookScope && context.declaredIn === null) {
           context.scope.hooks[api.name] += 1;
+          this.countWaits(
+            call,
+            api.fn,
+            context.scope.fixedWaits,
+            !EACH_HOOKS.has(api.name),
+            context.isInCondition || context.isInLoop,
+          );
           if (EACH_HOOKS.has(api.name)) context.scope.hookFixtures.push(...api.fixtures);
           context.scope.setupFixtures.push(...api.fixtures);
           context.scope.takesAllFixtures ||= api.takesAllFixtures;
@@ -2028,6 +2059,25 @@ class Walker {
             parameters?: InitializingParameters,
           ): Resolved | Thrown => {
             this.scopes.splice(0, this.scopes.length, ...scopes, fn, ...around);
+            if (node.type === 'Identifier' && readValue) {
+              const declaration = frame.values.declarationOf(node.name, this.scopes);
+              // A later lexical initializer in this generator cannot have run. An enclosing helper may have run already.
+              if (
+                declaration?.type === 'VariableDeclarator' &&
+                declaration.end >= node.end &&
+                around.some(
+                  (scope) =>
+                    scope.type === 'BlockStatement' &&
+                    scope.body.some(
+                      (statement) =>
+                        statement.type === 'VariableDeclaration' &&
+                        statement.kind !== 'var' &&
+                        statement.declarations.includes(declaration),
+                    ),
+                )
+              )
+                return { thrown: { ok: false, importedFrom: null } };
+            }
             this.visit(node, {
               ...context,
               parameters: parameters ?? use.parameters,
@@ -2083,6 +2133,17 @@ class Walker {
               );
               if (method === 'spread') collect(step);
               return { position: step.position, outcome: step.outcome, value: step.result };
+            },
+            reportUnknownDelegate: (operand: Expression) => {
+              const source = snippet(this.text(operand));
+              this.report(
+                problem(
+                  'unresolved-iterator',
+                  operand,
+                  `Cannot determine what ${source} yields or whether iteration throws. Check the iterable used during Jasmine registration for the collected specs and their titles.`,
+                  source,
+                ),
+              );
             },
             spreadDelegate:
               method === 'spread'
@@ -2611,6 +2672,8 @@ class Walker {
       caseIndex: index ?? context.caseIndex,
       comments: this.commentsAbove(statement.start),
       run: {},
+      fixedWaits: noWaits(),
+      hasAssertionCall: null,
       expectCount: 0,
       expectedAssertions: null,
       expectsAssertions: false,
@@ -2622,7 +2685,10 @@ class Walker {
     if (placedBy) this.declaredIn.set(test, placedBy);
     this.cut(context.scope, call);
     // A function declared in the file and passed by name runs as the test body too.
+    this.countWaits(call, declaration.hashed, test.fixedWaits, false);
     this.withDeclarationBody(declaration, call, (body) => {
+      if (declaration.fn || !call.arguments.some((argument) => wrappedFunction(argument) === body))
+        test.hasAssertionCall = bodyAssertion(body, this.frame.values, this.scopes);
       this.withCase(body, args, () => {
         this.visitCallback(body, {
           ...context,
@@ -2637,6 +2703,117 @@ class Walker {
         });
       });
     });
+  }
+
+  /** A project function called from a Playwright test, hook or helper, including namespace imports. */
+  private waitHelper(callee: Expression, frame: Frame, scopes: readonly Node[]): Callee | null {
+    if (isFunctionNode(callee)) return { fn: callee, frame };
+    if (callee.type === 'Identifier') {
+      const local = this.functionIn(frame, callee.name, scopes);
+      return local ? { fn: local, frame } : this.importedFunction(callee.name, scopes, frame);
+    }
+    if (callee.type !== 'MemberExpression') return null;
+    const object = unwrap(callee.object);
+    const member = propertyName(callee);
+    return object.type === 'Identifier' && member !== null
+      ? this.importedFunction(object.name, scopes, frame, member)
+      : null;
+  }
+
+  /** Count each syntactic call once per invocation of its enclosing helper. Uncalled function bodies are skipped. */
+  private countWaits(
+    call: CallExpression,
+    body: FunctionNode | null,
+    waits: FixedWaits,
+    shared: boolean,
+    registrationVaries = false,
+  ): void {
+    if (!this.options.playwright) return;
+    const last = call.arguments.at(-1);
+    const start = body
+      ? { fn: body, frame: this.frame }
+      : last && last.type !== 'SpreadElement'
+        ? this.waitHelper(unwrap(last), this.frame, this.scopes)
+        : null;
+    if (!start) return;
+    const active = new Map<Node, Set<string>>();
+    let calls = 0;
+    const isPage = (node: Expression, frame: Frame, scopes: Node[]) => {
+      const receiver = unwrap(node);
+      if (receiver.type !== 'Identifier')
+        return receiver.type === 'MemberExpression' && propertyName(receiver) === 'page';
+      if (receiver.name === 'page') return true;
+      const owner = frame.values.declarationOf(receiver.name, scopes);
+      return owner !== null && active.get(owner)?.has(receiver.name) === true;
+    };
+    const follow = ({ fn, frame }: Callee, pageArgs: boolean[], variable: boolean) => {
+      if (active.has(fn) || active.size >= MAX_DEPTH || calls >= MAX_CALLS) {
+        waits.traversalLimited = true;
+        return;
+      }
+      calls++;
+      const pages = new Set<string>();
+      for (const [index, parameter] of fn.params.entries()) {
+        if (pageArgs[index] && parameter.type === 'Identifier') pages.add(parameter.name);
+        if (parameter.type === 'ObjectPattern') {
+          for (const prop of parameter.properties) {
+            if (prop.type === 'Property' && propertyKey(prop) === 'page' && prop.value.type === 'Identifier')
+              pages.add(prop.value.name);
+          }
+        }
+      }
+      active.set(fn, pages);
+      visit(fn.body as Node, frame, [...this.scopeChain(fn, frame), fn], variable);
+      active.delete(fn);
+    };
+    const visit = (node: Node, frame: Frame, scopes: Node[], variable: boolean) => {
+      if (node.type === 'FunctionDeclaration' || isFunctionNode(node) || node.type === 'ClassDeclaration') return;
+      const scoped = isScopeNode(node);
+      if (scoped) scopes.push(node);
+      if (node.type === 'CallExpression') {
+        const callee = unwrap(node.callee);
+        const member = callee.type === 'MemberExpression' ? propertyName(callee) : null;
+        if (callee.type === 'MemberExpression' && member === 'waitForTimeout' && isPage(callee.object, frame, scopes)) {
+          waits.hasVariableCount ||= variable;
+          const arg = node.arguments.at(0);
+          const value = arg && arg.type !== 'SpreadElement' ? unwrap(arg) : null;
+          if (value?.type === 'Literal' && typeof value.value === 'number' && Number.isFinite(value.value)) {
+            if (shared) waits.sharedHookMs += value.value;
+            else waits.perTestMs += value.value;
+          } else waits.hasNonLiteral = true;
+        } else {
+          let target = this.waitHelper(callee, frame, scopes);
+          if (!target && member !== null && LOOP_METHODS.has(member)) {
+            const callback = node.arguments.at(0);
+            if (isFunctionNode(callback)) follow({ fn: callback, frame }, [], true);
+          }
+          if (!target && member === 'step') {
+            const api = frame.adapter.classify(node, {
+              scopes,
+              inTest: true,
+              inBody: true,
+              passedDown: null,
+              testContext: null,
+              returnsOf: (name, at) => this.returnsOf(name, at, frame),
+            });
+            if (api?.kind === 'step' && api.fn) target = { fn: api.fn, frame };
+          }
+          if (target)
+            follow(
+              target,
+              node.arguments.map((arg) => arg.type !== 'SpreadElement' && isPage(arg, frame, scopes)),
+              variable,
+            );
+        }
+      }
+      const guarded = variable || VARIABLE_WAIT_PATHS.has(node.type);
+      for (const child of childNodes(node)) {
+        visit(child, frame, scopes, guarded);
+        if (node.type === 'BlockStatement' && alwaysLeaves(child)) break;
+      }
+      if (scoped) scopes.pop();
+    };
+    follow(start, [], registrationVaries);
   }
 
   /** Named callbacks keep their lexical scopes and use the same traversal bounds as directly called helpers. */
@@ -2698,6 +2875,7 @@ class Walker {
       details: declaration.details,
       hooks: noHooks(),
       hookRun: {},
+      fixedWaits: noWaits(),
       hookFixtures: [],
       setupFixtures: [],
       takesAllFixtures: false,
@@ -2791,7 +2969,7 @@ class Walker {
 export function extract(
   main: Frame,
   openModule: OpenModule,
-  options: ExtractOptions = { expandCases: false, version: null },
+  options: ExtractOptions = { expandCases: false, version: null, playwright: false },
 ): Extraction {
   return new Walker(main, openModule, options).run();
 }

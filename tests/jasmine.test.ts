@@ -1367,6 +1367,29 @@ try{orders.next();}catch{it('recovers the book',()=>{});}`);
     expect(scan.tests.map((t) => t.title)).toEqual(['opens the book', 'recovers the book']);
   });
 
+  it('points to an opaque delegate when a global supplies registration-time quotes', () => {
+    for (const consume of ['market.next();market.next();', '[...market];']) {
+      const scan = scanJasmine(`function* quotes(){ yield* quoteSource; }
+function* book(){try{yield* quotes();}catch{yield 'recovers the desk';}}
+const market=book();${consume}`);
+      expect(scan.diagnostics).toContainEqual(
+        expect.objectContaining({
+          code: 'unresolved-iterator',
+          source: 'quoteSource',
+          lineStart: 1,
+        }),
+      );
+    }
+  });
+
+  it('enters the surrounding generator catch when the delegated quotes binding is still uninitialized', () => {
+    const scan = scanJasmine(`function* bids(){yield* quotes;const quotes=['too late'];}
+function* book(){try{yield* bids();}catch{yield 'recovers the desk';}}
+const market=book();it(market.next().value,()=>{});`);
+    expect(scan.tests.map((t) => t.title)).toEqual(['recovers the desk']);
+    expect(scan.diagnostics).toEqual([]);
+  });
+
   it('uses a delegate’s terminal value when it handles a throw or replaces a return', () => {
     const scan = scanJasmine(`function* recover(){try{yield 'quote';}catch{return 'restored';}}
 function* close(){try{yield 'quote';}finally{return 'cancelled';}}

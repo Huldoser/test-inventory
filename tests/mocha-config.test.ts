@@ -75,7 +75,11 @@ describe('Mocha config files', () => {
     ]);
     expect(inventory.tests[0]).toMatchObject({ timeout: 5000, retries: 2, timeoutSource: 'config' });
     expect(inventory.configs).toEqual([
-      { relativeFilePath: '.mocharc.yml', extends: [], projects: [{ name: '', testDir: '.', dependencies: [] }] },
+      {
+        relativeFilePath: '.mocharc.yml',
+        extends: [],
+        projects: [{ name: '', testDir: '.', dependencies: [], recording: null }],
+      },
     ]);
   });
 

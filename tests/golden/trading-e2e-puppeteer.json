@@ -40,7 +40,8 @@
         {
           "name": "",
           "testDir": ".",
-          "dependencies": []
+          "dependencies": [],
+          "recording": null
         }
       ]
     }
@@ -241,6 +242,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": 30000,
       "isSlow": false,
       "slowCondition": null,
@@ -255,6 +257,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": true,
       "expectCount": 4,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -330,6 +333,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": 30000,
       "isSlow": false,
       "slowCondition": null,
@@ -344,6 +348,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": true,
       "expectCount": 3,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -421,6 +426,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": 30000,
       "isSlow": false,
       "slowCondition": null,
@@ -435,6 +441,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": null,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -508,6 +515,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": 60000,
       "isSlow": false,
       "slowCondition": null,
@@ -522,6 +530,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": true,
       "expectCount": 2,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -595,6 +604,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": 30000,
       "isSlow": false,
       "slowCondition": null,
@@ -609,6 +619,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": null,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,

@@ -1,8 +1,9 @@
 import type { RunsWith } from './config-dependencies.ts';
 import { DependencyGraph, fileDependencies, type Place, type SnapshotFiles } from './dependency-hash.ts';
 import { fileDiagnostic, toDiagnostic } from './diagnostics.ts';
-import { extract, initializesLocalModule, noHooks, type Frame } from './extract.ts';
+import { extract, initializesLocalModule, noHooks, type Frame, type PendingTest } from './extract.ts';
 import { importsFrom, parseModule } from './frameworks/bindings.ts';
+import { shortHash } from './hash.ts';
 import { ExportedValues } from './imported-values.ts';
 import { atLeast, problem, type FileContext } from './frameworks/common.ts';
 import { PlaywrightAdapter } from './frameworks/playwright.ts';
@@ -23,7 +24,7 @@ import type { Adapter, ModuleReader, ModuleSource } from './model.ts';
 import { parseFile, type ParsedFile } from './parse.ts';
 import { buildRecords, fileRecord, type CommentsMode, type FileConfig, type FileRecords } from './records.ts';
 import { snippet } from './source.ts';
-import type { Framework } from './types.ts';
+import type { Diagnostic, Framework } from './types.ts';
 import { Values } from './values.ts';
 
 export interface FileSettings {
@@ -141,11 +142,16 @@ export function playwrightSelection(
   return { imports, records, parsed };
 }
 
+function errorMessage(error: unknown, root: string | null): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return root === null ? message : message.replaceAll(root, '.');
+}
+
 /** Reads one file: parse, extract, build records, and drop the AST. Never throws. */
 export function scanFile(code: string | ParsedFile, relativeFilePath: string, settings: FileSettings): FileResult {
   try {
     const parsed = typeof code === 'string' ? parseFile(relativeFilePath, code) : code;
-    const diagnostics = [];
+    const diagnostics: Diagnostic[] = [];
     if (parsed.error) {
       const { message, start, end } = parsed.error;
       diagnostics.push(
@@ -176,19 +182,53 @@ export function scanFile(code: string | ParsedFile, relativeFilePath: string, se
         version: settings.version,
         collectImports: settings.framework === 'playwright' && settings.readModule !== null,
         initializeModule: settings.initializeModule,
+        playwright: settings.framework === 'playwright',
       },
     );
     const isTypeTest = settings.framework === 'vitest' && TYPE_TEST.test(relativeFilePath);
     const unfollowed: Place[] = [];
-    const dependencies = fileDependencies(
-      settings.graph ?? new DependencyGraph(),
-      main,
-      extraction,
-      isTypeTest,
-      (place) => unfollowed.push(place),
-      settings.runsWith,
-      settings.snapshotFiles,
-    );
+    let partialHash: string | undefined;
+    const incomplete = (error: unknown, offset: number) => {
+      const at = parsed.source.position(offset);
+      diagnostics.push({
+        ...fileDiagnostic(
+          'internal-error',
+          relativeFilePath,
+          `Dependency analysis failed unexpectedly: ${errorMessage(error, settings.root)}. Only the test file is included in its dependency hash.`,
+        ),
+        lineStart: at.line,
+        columnStart: at.column,
+      });
+      partialHash ??= shortHash(parsed.source.text);
+      return {
+        hash: partialHash,
+        files: [relativeFilePath],
+        globs: [],
+        unfollowed: [`${relativeFilePath}:${at.line}`],
+      };
+    };
+    let dependencies: ReturnType<typeof fileDependencies>;
+    try {
+      const forTest = fileDependencies(
+        settings.graph ?? new DependencyGraph(),
+        main,
+        extraction,
+        isTypeTest,
+        (place) => unfollowed.push(place),
+        settings.runsWith,
+        settings.snapshotFiles,
+      );
+      dependencies = (test: PendingTest) => {
+        try {
+          return forTest(test);
+        } catch (error) {
+          return incomplete(error, (test.site ?? test.call).start);
+        }
+      };
+    } catch (error) {
+      const fileOnly = incomplete(error, 0);
+      dependencies = () => fileOnly;
+    }
     const records = buildRecords(extraction, parsed, {
       relativeFilePath,
       framework: settings.framework,
@@ -220,8 +260,7 @@ export function scanFile(code: string | ParsedFile, relativeFilePath: string, se
       unknownRegistration: extraction.unknownRegistration,
     };
   } catch (error) {
-    const raw = error instanceof Error ? error.message : String(error);
-    const message = settings.root === null ? raw : raw.replaceAll(settings.root, '.');
+    const message = errorMessage(error, settings.root);
     return {
       ...noRecords(relativeFilePath),
       diagnostics: [

@@ -1,8 +1,9 @@
 import { symlinkSync } from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { scan, scanSource, type Framework, type ScanOptions } from '../src/index.ts';
 import { findFiles, normalizePattern } from '../src/files.ts';
+import { DependencyGraph } from '../src/dependency-hash.ts';
 import { scanFile } from '../src/scan-file.ts';
 import { expectValidInventory, onlyTest } from './helpers.ts';
 import { PLAYWRIGHT_PACKAGE, project, VITEST_PACKAGE } from './project.ts';
@@ -2038,7 +2039,7 @@ describe('scan checks that Vitest globals are turned on', () => {
       {
         relativeFilePath: 'vitest.config.ts',
         extends: ['config/default.ts', 'config/index.ts', 'config/playwright.ts', 'config/vitest.ts'],
-        projects: [{ name: '', testDir: '.', dependencies: [] }],
+        projects: [{ name: '', testDir: '.', dependencies: [], recording: null }],
       },
     ]);
     expect(inventory.diagnostics).toEqual([]);
@@ -2342,6 +2343,38 @@ describe('scanSource options', () => {
 });
 
 describe('scanFile', () => {
+  it.each(['loadUnit', 'dependencies'] as const)(
+    'keeps collected tests when dependency analysis fails in %s',
+    (method) => {
+      const graph = new DependencyGraph();
+      vi.spyOn(graph, method).mockImplementationOnce(() => {
+        throw new Error('unreadable project dependency');
+      });
+      const result = scanFile(
+        "describe('orders', () => {\n it('fills market orders', () => {});\n it('cancels open orders', () => {});\n});",
+        'orders.spec.ts',
+        {
+          framework: 'jasmine',
+          version: null,
+          readModule: null,
+          comments: 'none',
+          root: null,
+          graph,
+        },
+      );
+      expect(result.tests.map((test) => test.title)).toEqual(['fills market orders', 'cancels open orders']);
+      expect(result.suites).toHaveLength(1);
+      expect(result.tests[0]).toMatchObject({
+        dependencies: ['orders.spec.ts'],
+        hasUnfollowedDependencies: true,
+      });
+      expect(result.tests[0].dependencyHash).toMatch(/^[0-9a-f]{16}$/);
+      expect(result.tests[0].unfollowedDependencies).toHaveLength(1);
+      expect(result.tests[1].hasUnfollowedDependencies).toBe(method === 'loadUnit');
+      expect(result.diagnostics.filter((item) => item.code === 'internal-error')).toHaveLength(1);
+    },
+  );
+
   it('turns an unexpected failure into an internal-error diagnostic for that file', () => {
     const result = scanFile("import { test } from '../fixtures';\ntest('fills', async () => {});", 'tests/a.spec.ts', {
       framework: 'playwright',

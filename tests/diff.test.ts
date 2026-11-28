@@ -245,3 +245,32 @@ test('loads the venue the desk trades on', async () => {
     expect(() => diffInventories(before, inventory())).toThrow('duplicate test ids');
   });
 });
+
+it('reads complete saved inventories that predate the cost fields without changing them', () => {
+  const before = inventory();
+  before.configs.push({
+    relativeFilePath: 'vitest.config.ts',
+    extends: [],
+    projects: [{ name: 'quotes', testDir: '.', dependencies: [], recording: null }],
+  });
+  const legacy = JSON.parse(
+    JSON.stringify(before, (key, value: unknown) =>
+      ['fixedWaits', 'recording', 'dependencyGlobs', 'hasAssertionCall'].includes(key) ? undefined : value,
+    ),
+  ) as Inventory;
+  expect(diffInventories(legacy, before).summary.unchanged).toBe(2);
+  expect(legacy.configs[0].projects?.[0]).not.toHaveProperty('recording');
+  expect(legacy.tests[0]).not.toHaveProperty('fixedWaits');
+});
+
+it.each([
+  { tests: [null] },
+  { configs: [null] },
+  { configs: ['vitest.config.ts'] },
+  { configs: [{ extends: [] }] },
+  { configs: [{ projects: null }] },
+  { configs: [{ projects: [null] }] },
+  { configs: [{ projects: ['quotes'] }] },
+])('refuses malformed records when filling missing cost fields in %j', (fields) => {
+  expect(() => diffInventories({ ...inventory(), ...fields } as Inventory, inventory())).toThrow('complete schema v1');
+});

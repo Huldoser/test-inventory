@@ -34,7 +34,11 @@ describe('Jest without a config file', () => {
       'src/routing.test.ts',
     ]);
     expect(jest30.configs).toEqual([
-      { relativeFilePath: 'package.json', extends: [], projects: [{ name: '', testDir: '.', dependencies: [] }] },
+      {
+        relativeFilePath: 'package.json',
+        extends: [],
+        projects: [{ name: '', testDir: '.', dependencies: [], recording: null }],
+      },
     ]);
     const jest29 = await scan({ root, framework: 'jest', frameworkVersion: '29.7.0' });
     expect(files(jest29)).toEqual(['src/__tests__/fees.js', 'src/ledger.spec.tsx', 'src/routing.test.ts']);
@@ -395,11 +399,11 @@ describe('Jest projects', () => {
       ['tools/lint-rules/no-floats.test.js', ['lint-rules']],
     ]);
     expect(inventory.configs.find((config) => config.relativeFilePath === 'jest.config.js')?.projects).toEqual([
-      { name: 'fees', testDir: 'packages/fees', dependencies: [] },
-      { name: 'ledger', testDir: 'packages/ledger', dependencies: [] },
-      { name: 'lint-rules', testDir: 'tools/lint-rules', dependencies: [] },
-      { name: 'scripts', testDir: '.', dependencies: [] },
-      { name: 'e2e', testDir: 'e2e', dependencies: [] },
+      { name: 'fees', testDir: 'packages/fees', dependencies: [], recording: null },
+      { name: 'ledger', testDir: 'packages/ledger', dependencies: [], recording: null },
+      { name: 'lint-rules', testDir: 'tools/lint-rules', dependencies: [], recording: null },
+      { name: 'scripts', testDir: '.', dependencies: [], recording: null },
+      { name: 'e2e', testDir: 'e2e', dependencies: [], recording: null },
     ]);
   });
 
@@ -556,8 +560,8 @@ describe('Jest configs checked against jest --listTests 29.7 and 30.5', () => {
     const inventory = await scan({ root, framework: 'jest' });
     expect(files(inventory)).toEqual(['packages/fees/src/minimum.test.js', 'packages/ledger/post.test.js']);
     expect(inventory.configs.map((config) => [config.relativeFilePath, config.projects])).toEqual([
-      ['packages/fees/package.json', [{ name: '', testDir: 'packages/fees', dependencies: [] }]],
-      ['packages/ledger/package.json', [{ name: '', testDir: 'packages/ledger', dependencies: [] }]],
+      ['packages/fees/package.json', [{ name: '', testDir: 'packages/fees', dependencies: [], recording: null }]],
+      ['packages/ledger/package.json', [{ name: '', testDir: 'packages/ledger', dependencies: [], recording: null }]],
     ]);
   });
 
