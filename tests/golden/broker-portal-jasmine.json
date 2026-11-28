@@ -38,7 +38,8 @@
         {
           "name": "",
           "testDir": ".",
-          "dependencies": []
+          "dependencies": [],
+          "recording": null
         }
       ]
     }
@@ -171,6 +172,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": 45000,
       "isSlow": false,
       "slowCondition": null,
@@ -185,6 +187,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": true,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -258,6 +261,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": 15000,
       "isSlow": false,
       "slowCondition": null,
@@ -272,6 +276,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": true,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -345,6 +350,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": 45000,
       "isSlow": false,
       "slowCondition": null,
@@ -359,6 +365,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": true,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,

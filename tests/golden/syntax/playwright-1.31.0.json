@@ -726,6 +726,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -742,6 +749,7 @@
       "fixtures": [
         "page"
       ],
+      "hasAssertionCall": true,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -815,6 +823,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -831,6 +846,7 @@
       "fixtures": [
         "page"
       ],
+      "hasAssertionCall": false,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -906,6 +922,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -922,6 +945,7 @@
       "fixtures": [
         "page"
       ],
+      "hasAssertionCall": false,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -995,6 +1019,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -1011,6 +1042,7 @@
       "fixtures": [
         "page"
       ],
+      "hasAssertionCall": false,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -1084,6 +1116,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -1100,6 +1139,7 @@
       "fixtures": [
         "page"
       ],
+      "hasAssertionCall": false,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -1173,6 +1213,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -1189,6 +1236,7 @@
       "fixtures": [
         "page"
       ],
+      "hasAssertionCall": false,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -1262,6 +1310,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -1278,6 +1333,7 @@
       "fixtures": [
         "page"
       ],
+      "hasAssertionCall": false,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -1351,6 +1407,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -1367,6 +1430,7 @@
       "fixtures": [
         "page"
       ],
+      "hasAssertionCall": null,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -1440,6 +1504,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -1454,6 +1525,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": false,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -1527,6 +1599,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -1541,6 +1620,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": false,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -1614,6 +1694,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -1628,6 +1715,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": false,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -1699,6 +1787,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -1713,6 +1808,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": false,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -1786,6 +1882,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -1800,6 +1903,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": false,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -1879,6 +1983,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -1893,6 +2004,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": null,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -1974,6 +2086,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -1988,6 +2107,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": null,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -2061,6 +2181,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -2077,6 +2204,7 @@
       "fixtures": [
         "browserName"
       ],
+      "hasAssertionCall": null,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -2148,6 +2276,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -2164,6 +2299,7 @@
       "fixtures": [
         "account"
       ],
+      "hasAssertionCall": true,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -2237,6 +2373,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -2251,6 +2394,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": false,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -2324,6 +2468,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -2338,6 +2489,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": false,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -2409,6 +2561,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -2423,6 +2582,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": false,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -2496,6 +2656,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -2510,6 +2677,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": false,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -2583,6 +2751,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -2597,6 +2772,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": false,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -2670,6 +2846,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -2684,6 +2867,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": false,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -2757,6 +2941,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -2773,6 +2964,7 @@
       "fixtures": [
         "page"
       ],
+      "hasAssertionCall": null,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -2846,6 +3038,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": 90000,
       "isSlow": true,
       "slowCondition": "browserName === 'webkit'",
@@ -2860,6 +3059,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": false,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -2933,6 +3133,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": 120000,
       "isSlow": true,
       "slowCondition": "browserName === 'webkit'",
@@ -2947,6 +3154,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": null,
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -3018,6 +3226,13 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": {
+        "perTestMs": 0,
+        "sharedHookMs": 0,
+        "hasNonLiteral": false,
+        "hasVariableCount": false,
+        "traversalLimited": false
+      },
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -3034,6 +3249,7 @@
       "fixtures": [
         "orderTicket"
       ],
+      "hasAssertionCall": true,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,

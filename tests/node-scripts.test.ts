@@ -336,3 +336,21 @@ describe('package script working directories', () => {
     ]);
   });
 });
+
+it('applies an absolute pnpm directory to its invocation alone', () => {
+  const commands = runnerCommands('pnpm -C /trading exec vitest -c integration.ts; vitest -c unit.ts', 'vitest');
+  expect(commands.map(({ cwd, config }) => [cwd, config])).toEqual([
+    ['/trading', 'integration.ts'],
+    [undefined, 'unit.ts'],
+  ]);
+});
+
+it('distinguishes a local test wrapper from unrelated shell commands in workflow steps', () => {
+  const commands = runnerCommands(
+    'node; echo settings; ./scripts/trading-tests.sh --config runtime.ts; node scripts/check.ts -c lint.ts',
+    'vitest',
+    () => true,
+    true,
+  );
+  expect(commands).toEqual([{ config: null, root: null, unreadable: true }]);
+});

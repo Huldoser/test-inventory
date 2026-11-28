@@ -244,6 +244,7 @@ export function runnerCommands(
   script: string,
   runner: ScriptRunner,
   canEnter: (cwd: string) => boolean | null = () => true,
+  workflow = false,
 ): RunnerCommand[] {
   const { programs, config, root } = RUNNERS[runner];
   const found: RunnerCommand[] = [];
@@ -274,15 +275,29 @@ export function runnerCommands(
       continue;
     }
     const started = programOf(words);
-    if (!started || !Object.hasOwn(programs, started.program)) continue;
+    if (!started || !Object.hasOwn(programs, started.program)) {
+      if (workflow && testLauncherWithConfig(words)) found.push({ config: null, root: null, unreadable: true });
+      continue;
+    }
     const subcommands = programs[started.program];
     let args = started.args;
     if (subcommands) {
       if (!subcommands.includes(args[0])) continue;
       args = args.slice(1);
     }
-    const command: RunnerCommand = { config: null, root: null, unreadable: cwd === null };
-    if (cwd && cwd !== '.') command.cwd = cwd;
+    let launch = cwd;
+    if (started.directory !== undefined && launch !== null) {
+      const dir = started.directory;
+      if (!/^[\p{L}\p{N}_./ -]+$/u.test(dir)) launch = null;
+      else {
+        launch = path.isAbsolute(dir) ? dir : path.join(launch, dir);
+        const exists = canEnter(launch);
+        if (exists === false) continue;
+        if (exists === null) launch = null;
+      }
+    }
+    const command: RunnerCommand = { config: null, root: null, unreadable: launch === null };
+    if (launch && launch !== '.') command.cwd = launch;
     if (started.program === 'playwright' && args.length === 0) command.playwrightDefaults = true;
     if (runner === 'mocha') command.args = args;
     if (runner === 'webdriverio') {
@@ -304,6 +319,7 @@ export function runnerCommands(
     // The shell expands a variable, and Jest reads a config that starts with `{` as the config itself.
     const values = [command.config, command.root].filter((value) => value !== null);
     if (values.some((value) => /[$%]/.test(value) || value.startsWith('{'))) command.unreadable = true;
+    if (workflow && remaining.some((word) => word.includes('$'))) command.unreadable = true;
     const filters = fileFilters(started.program, remaining);
     if (filters.length) command.filters = filters;
     found.push(command);
@@ -311,12 +327,23 @@ export function runnerCommands(
   return found;
 }
 
+/** A project's test wrapper can forward a config to a runner without identifying the files it collects. */
+function testLauncherWithConfig(words: string[]): boolean {
+  const [program, ...args] = words;
+  const file = ['node', 'tsx', 'sh', 'bash'].includes(program) ? args[0] : program;
+  return (
+    /(?:test|spec|mocha|cypress|wdio|playwright).*\.(?:[cm]?[jt]s|sh)$/i.test(path.basename(file || '')) &&
+    args.some((arg) => /^(?:-c|--config(?:-file)?)(?:=|$)/.test(arg))
+  );
+}
+
 /**
  * The program a command starts, with its arguments: past variables set before it, `cross-env`, `dotenv --`,
  * `xvfb-run` and `xvfb-maybe`, the coverage tools `nyc`, `c8` and `mcr`, and `npx`, `bunx`, `pnpm exec`, `yarn exec`, `npm exec` or a package manager given a
  * binary's name; for `node`, the runner whose package holds the file it runs. Null when there is none.
  */
-function programOf(words: string[]): { program: string; args: string[] } | null {
+function programOf(words: string[]): { program: string; args: string[]; directory?: string } | null {
+  let directory: string | undefined;
   let index = 0;
   const skip = (test: (word: string) => boolean) => {
     while (index < words.length && test(words[index])) index++;
@@ -342,6 +369,10 @@ function programOf(words: string[]): { program: string; args: string[] } | null 
       const start = words.findIndex((item, at) => at > index && STARTERS.has(item.split(/[/\\]/).at(-1) as string));
       if (start === -1) return null;
       index = start;
+    } else if (word === 'pnpm' && (next === '-C' || next === '--dir' || next?.startsWith('--dir='))) {
+      directory = next.startsWith('--dir=') ? next.slice(6) : words[index + 2];
+      index += next.startsWith('--dir=') ? 2 : 3;
+      if (words[index] === 'exec' || words[index] === 'dlx') index++;
     } else if (word === 'npx' || word === 'bunx') {
       index++;
       skip((item) => item.startsWith('-'));
@@ -365,10 +396,10 @@ function programOf(words: string[]): { program: string; args: string[] } | null 
       words.at(index) ?? '',
     );
     const program = file?.at(1) ?? RUNNER_PACKAGES[file?.at(2)?.replaceAll('\\', '/') ?? ''];
-    return program ? { program, args: words.slice(index + 1) } : null;
+    return program ? { program, args: words.slice(index + 1), directory } : null;
   }
   const name = word.split(/[/\\]/).at(-1) as string;
-  return { program: name.replace(/\.(cmd|exe|[cm]?js)$/, ''), args: words.slice(index + 1) };
+  return { program: name.replace(/\.(cmd|exe|[cm]?js)$/, ''), args: words.slice(index + 1), directory };
 }
 
 /** What a Mocha command line gives: the specs, positional or `--spec`, and each option's values, aliases resolved. */

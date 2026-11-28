@@ -50,10 +50,10 @@ describe('which projects run each test', () => {
       'quotes > streams a price': ['desktop', 'smoke'],
     });
     expect(inventory.configs[0].projects).toEqual([
-      { name: 'desktop', testDir: '.', dependencies: [] },
-      { name: 'smoke', testDir: '.', dependencies: [] },
-      { name: 'api', testDir: 'tests/api', dependencies: [] },
-      { name: 'mobile', testDir: '.', dependencies: ['desktop'] },
+      { name: 'desktop', testDir: '.', dependencies: [], recording: null },
+      { name: 'smoke', testDir: '.', dependencies: [], recording: null },
+      { name: 'api', testDir: 'tests/api', dependencies: [], recording: null },
+      { name: 'mobile', testDir: '.', dependencies: ['desktop'], recording: null },
     ]);
   });
 
@@ -228,7 +228,7 @@ describe('which projects run each test', () => {
       ['tests/*.spec.ts'],
     );
     expect(projectsOf(plain)).toEqual({ 'places a market order': ['web'] });
-    expect(plain.configs[0].projects).toEqual([{ name: 'web', testDir: 'tests', dependencies: [] }]);
+    expect(plain.configs[0].projects).toEqual([{ name: 'web', testDir: 'tests', dependencies: [], recording: null }]);
     const dynamic = await scanned(
       {
         'playwright.config.ts': 'export default { grep: /@smoke/ };\n',
@@ -558,7 +558,9 @@ describe('which projects run each test', () => {
       'playwright',
       ['tests/*.spec.ts'],
     );
-    expect(playwright.configs[0].projects).toEqual([{ name: 'checkout', testDir: '.', dependencies: ['setup'] }]);
+    expect(playwright.configs[0].projects).toEqual([
+      { name: 'checkout', testDir: '.', dependencies: ['setup'], recording: null },
+    ]);
     expect(projectsOf(playwright)).toEqual({ '`${DESK} desk` > places a market order': ['checkout'] });
     const grepped = await scanned(
       {

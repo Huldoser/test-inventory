@@ -65,8 +65,8 @@ See [query recipes](/guide/recipes) for other inventory queries.
 
 The scan finds `playwright.config.*` in the test file's folder and its ancestors. A config elsewhere that
 reaches the file, such as `apps/web/playwright.config.ts` with `testDir: '../../e2e'`, is not found from it.
-It reads file and project selection, run settings, modes and `forbidOnly`. Other settings, such as `workers`
-and config `use`, are not interpreted as test record settings.
+It reads file and project selection, run settings, modes and `forbidOnly`. Each project reports the recording settings inherited or overridden in its `use` options.
+Each test reports fixed waits from its body, enclosing hooks and called helpers. See the [output reference](/reference/output#tests).
 
 The package's original `test` function also carries module exports. A call such as `playwright.defineConfig(...)`
 or `playwright.chromium.launch()` through a default or CommonJS import is configuration or a library call, not an
@@ -102,8 +102,7 @@ A matching enclosing `test.describe` can still select tests it contains.
 :::
 
 A config chosen with the runner's `--config` counts when a package.json script in the file's folder or above names it,
-including discovery without globs when the file has no config above it, or one the scan can't read. A config named
-only in a CI workflow isn't read. A config built by a function the project writes, such as `configureE2e({ port: 3002 })`
+including discovery without globs when the file has no config above it, or one the scan can't read. A direct GitHub Actions step can also name the config, as in [workflow config discovery](/reference/output#configs). A config built by a function the project writes, such as `configureE2e({ port: 3002 })`
 imported from a local file or a workspace package, is read from what the function returns, with its parameters set
 from the call's arguments. One from an installed package, an async one, or one with more than one `return` cannot be
 worked out.

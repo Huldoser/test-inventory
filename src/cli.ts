@@ -47,6 +47,7 @@ Options:
   --grep <regex>               keep tests whose full name matches, ignoring case
   --only                       keep tests that use .only, or are inside a describe that does
   --without-reason             keep non-active tests without a reason, excluding notLoaded
+  --unconditional              keep tests whose state has no condition
   --related <file>             keep tests a change to this file can affect; can be repeated; - reads files, one per
                                line, from standard input, as git diff --name-only writes them
   --fields <keys>              write only these keys of each test, separated by commas; id is always kept
@@ -226,6 +227,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
         grep: { type: 'string' },
         only: { type: 'boolean' },
         'without-reason': { type: 'boolean' },
+        unconditional: { type: 'boolean' },
         related: { type: 'string', multiple: true },
         fields: { type: 'string' },
         format: { type: 'string' },
@@ -260,6 +262,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
     grep: values.grep,
     only: values.only,
     withoutReason: values['without-reason'],
+    unconditional: values.unconditional,
   };
   const root = path.resolve(io.cwd, values.root ?? '.');
   if (values.related) {

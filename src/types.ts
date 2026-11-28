@@ -55,6 +55,7 @@ export type DiagnosticCode =
   | 'unresolved-tag'
   | 'unresolved-annotation'
   | 'unresolved-cases'
+  | 'unresolved-iterator'
   | 'cases-not-expanded'
   | 'test-in-loop'
   | 'dynamic-title'
@@ -186,6 +187,8 @@ export interface ConfigRecord {
 
 /** @inline */
 export interface ProjectRecord {
+  /** Configured Playwright recording options after project overrides; null when none are set. */
+  recording: RecordingSettings | null;
   /** As the runner names it: `''` for a project without a name. */
   name: string;
   /**
@@ -195,6 +198,32 @@ export interface ProjectRecord {
   testDir: string;
   /** Playwright's projects that run before this one; `[]` for Vitest. */
   dependencies: string[];
+}
+
+export interface RecordingSetting {
+  /** The configured string or options object; null when the expression could not be resolved. */
+  value: MetaValue;
+  /** Source of an unresolved setting, shortened when long. */
+  source: string | null;
+}
+
+export interface RecordingSettings {
+  trace: RecordingSetting | null;
+  video: RecordingSetting | null;
+  screenshot: RecordingSetting | null;
+}
+
+export interface FixedWaits {
+  /** Literal milliseconds in the body and per-test hooks, including calls to project helpers. */
+  perTestMs: number;
+  /** Literal milliseconds in enclosing beforeAll and afterAll hooks, shared across tests. */
+  sharedHookMs: number;
+  /** At least one recognized wait has a nonliteral or missing duration. */
+  hasNonLiteral: boolean;
+  /** A wait occurs under a branch or loop, possibly in a helper called there. */
+  hasVariableCount: boolean;
+  /** Recursion or the helper traversal budget prevented following a call. */
+  traversalLimited: boolean;
 }
 
 /** A scanned file, also one that has no tests or could not be read. */
@@ -316,6 +345,8 @@ export interface SuiteRecord {
 
 /** A test, with the effective values the runner applies, including those inherited from its describes. */
 export interface TestRecord {
+  /** Playwright page.waitForTimeout call-site totals; null for other frameworks and older saved scans. */
+  fixedWaits: FixedWaits | null;
   /** Derived from the file path, the describe titles, the title and its position among tests with the same title. */
   id: Hash;
   /**
@@ -455,6 +486,8 @@ export interface TestRecord {
    * around it, once each. Vitest's own context keys, such as `expect` and `task`, are left out.
    */
   fixtures: string[];
+  /** True for a recognized assertion call in the body, false for an inspected body free of calls, null when unknown. */
+  hasAssertionCall: boolean | null;
   /** Calls of `expect()`, `expect.soft()` and `expect.poll()` written in the body, each counted once. */
   expectCount: Count;
   /** Vitest `expect.assertions(n)` in the body. */

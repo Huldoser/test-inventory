@@ -1,4 +1,4 @@
-import type { Argument, CallExpression, Node } from 'oxc-parser';
+import type { Argument, CallExpression, Expression, Node } from 'oxc-parser';
 import { isFunctionNode, propertyName, unwrap, type FunctionNode } from '../ast.ts';
 import type {
   ApiCall,
@@ -117,6 +117,37 @@ export class MochaAdapter extends SuiteAdapter {
     runner: Dialect = dialect(ui),
   ) {
     super(parsed, file, readModule, runner, MODIFIERS);
+  }
+
+  private readonly methods = new Map<string, Map<string, FunctionNode>>();
+
+  methodsOf(object: Expression, scopes: readonly Node[]): Map<string, FunctionNode> | null {
+    if (this.dialect.source !== SOURCE) return null;
+    const base = unwrap(object);
+    let start;
+    let imported = false;
+    if (base.type === 'Identifier') {
+      const declaration = this.file.values.declarationOf(base.name, scopes);
+      if (declaration && !this.bindings.declarations.has(declaration)) return null;
+      imported = declaration !== null;
+      start = imported ? this.bindings.starts.get(base.name) : this.dialect.starts.get(base.name);
+    } else if (base.type === 'MemberExpression') {
+      const global = unwrap(base.object);
+      if (
+        global.type === 'Identifier' &&
+        (global.name === 'global' || global.name === 'globalThis') &&
+        !this.file.values.declarationOf(global.name, scopes)
+      )
+        start = this.dialect.starts.get(propertyName(base) ?? '');
+    }
+    if (!start) return null;
+    const key = `${imported}:${start.kind}:${start.links.join('.')}`;
+    let methods = this.methods.get(key);
+    if (!methods) {
+      methods = new Map();
+      this.methods.set(key, methods);
+    }
+    return methods;
   }
 
   /** A declaration's function, and the options written before it; Mocha takes none. */

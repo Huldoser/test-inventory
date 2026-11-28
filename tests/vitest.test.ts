@@ -3,6 +3,83 @@ import { codes, onlyTest, scanVitest, testNamed, titles, VITEST_IMPORT } from '.
 import type { Inventory } from '../src/index.ts';
 
 describe('Vitest imports', () => {
+  it('distinguishes visible assertion calls, assertion-free bodies and opaque checks', () => {
+    const inventory = scanVitest(`import { test, expect as verify, assert as check } from 'vitest';
+      import * as suite from 'vitest';
+      import { assert as projectCheck } from './desk';
+      test('quotes a limit order', () => check.equal(quote, 1));
+      test('quotes a stop order', () => verify(quote).toEqual(1));
+      test('quotes another order', () => suite.assert.isNumber(quote));
+      test('uses the desk check', () => projectCheck(quote));
+      test('hands off a trade', () => validateTrade());
+      test('catches a missing broker', () => { throw 'missing broker' });
+      test('opens the session', () => { const opening = 9 });
+      test('ignores an unused quote check', () => { const later = () => check(false) });
+      test('waits for the desk', (check) => check(quote));
+      test('loads a shared check', sharedCheck);
+      test('wraps a shared check', withDesk(() => {}));
+      test('executes a conditional check', () => { if (quote) check(quote) });
+      test('stops before the check', () => { return; check(quote) });
+    `);
+    expect(inventory.tests.map((test) => test.hasAssertionCall)).toEqual([
+      true,
+      true,
+      true,
+      null,
+      null,
+      null,
+      false,
+      false,
+      null,
+      null,
+      null,
+      null,
+      false,
+    ]);
+  });
+
+  it('resolves assertion imports in lexical scope and keeps opaque operations unknown', () => {
+    const inventory = scanVitest(`import { test, assert, expect } from 'vitest';
+      import { notDeepStrictEqual as differ, AssertionError } from 'node:assert/strict';
+      import nodeAssert from 'node:assert';
+      import * as vt from 'vitest';
+      test('compares quotes', () => nodeAssert.strictEqual(bid, ask));
+      test('compares depths', () => differ(bids, asks));
+      test('checks the price', () => nodeAssert(price));
+      test('uses an unknown comparator', () => nodeAssert.lookUp(price));
+      test('constructs a failure', () => AssertionError(price));
+      test('checks shadowed prices', () => { const expect = bookCheck; expect(price) });
+      test('reads a nested comparator', () => vt.test.assert.equal(price, bid));
+      test('reads a function property', () => assert.equal.extra(price));
+      test('reads an unknown member', () => vt[apiName](price));
+      test('counts fills', () => { const valid = expect.hasAssertions(); return valid });
+      test('saves a local validator', () => { function validate() { assert(false) } });
+      test('saves another validator', () => { let validate; validate; const price = function () { assert(false) } });
+      test('initializes the broker', () => { const broker = startBroker() });
+      test('returns a desk code', () => { return 1 });
+      test('gets a default value', ({ price = assert(false) }) => {});
+      test('yields the latest price', function* () { yield 1 });
+    `);
+    expect(inventory.tests.map((test) => test.hasAssertionCall)).toEqual([
+      true,
+      true,
+      true,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      true,
+      false,
+      false,
+      null,
+      false,
+      null,
+      null,
+    ]);
+  });
+
   it('recognizes an in-source test guard inside a block without marking its test conditional', () => {
     const inventory = scanVitest(`{
       if (import.meta.vitest) {

@@ -164,3 +164,17 @@ describe('scan', () => {
     ]);
   });
 });
+
+it('reports unknown collection when a workflow file cannot be read', async () => {
+  const root = project({
+    'package.json': PLAYWRIGHT_PACKAGE,
+    'playwright.config.js': "module.exports={testDir:'./smoke'}",
+    'e2e/orders.spec.ts': SPEC,
+    '.github/workflows/ci.yml': 'jobs: {}',
+  });
+  lock(root, '.github/workflows/ci.yml');
+  const inventory = await scan({ root, framework: 'playwright', patterns: ['e2e/*.spec.ts'] });
+  expect(inventory.diagnostics.map(({ relativeFilePath, code }) => [relativeFilePath, code])).toEqual([
+    ['.github/workflows/ci.yml', 'config-value-unknown'],
+  ]);
+});

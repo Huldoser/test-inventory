@@ -76,10 +76,14 @@ Mocha combines command-line and configured specs, extensions, preloaded files an
 
 Mocha reads comma-separated extension and preload lists, including preloads given as a module path without its
 extension or as a directory with an index file. Both `ignore` and `exclude` apply to the path each spec produces.
+A [GitHub Actions step](/reference/output#configs) can also select a Mocha config with `--config`.
 Extensionless preloads are also discovered when the project root is a directory link.
 Glob lookup follows Mocha's character classes and extended patterns. A single-character class such as `[a]`
 also participates in Mocha's extension lookup when the named path does not exist.
 Ignore and exclude patterns support negated character classes such as `test/[!a].js` and extended patterns such as `test/!(orders).js`.
+
+A file can assign a custom registration method to a Mocha function. For example, a call to `it.cond` follows the
+inline function the file assigned to `it.cond` and binds the supplied test title and condition.
 
 The config's `timeout`, `retries` and `forbid-only` are read. Runtime or package-provided settings remain unknown.
 `this.skip()` is read from source; whether a conditional call actually skips a test needs a run.

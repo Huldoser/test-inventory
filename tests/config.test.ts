@@ -26,15 +26,15 @@ describe('configs', () => {
       {
         relativeFilePath: 'packages/orders/vitest.config.ts',
         extends: [],
-        projects: [{ name: 'orders', testDir: 'packages/orders', dependencies: [] }],
+        projects: [{ name: 'orders', testDir: 'packages/orders', dependencies: [], recording: null }],
       },
       {
         relativeFilePath: 'vitest.config.ts',
         extends: [],
         projects: [
-          { name: 'orders', testDir: 'packages/orders', dependencies: [] },
-          { name: 'quotes', testDir: 'packages/quotes', dependencies: [] },
-          { name: 'risk', testDir: 'packages/risk', dependencies: [] },
+          { name: 'orders', testDir: 'packages/orders', dependencies: [], recording: null },
+          { name: 'quotes', testDir: 'packages/quotes', dependencies: [], recording: null },
+          { name: 'risk', testDir: 'packages/risk', dependencies: [], recording: null },
         ],
       },
     ]);
@@ -49,7 +49,11 @@ describe('configs', () => {
     const root = project({ 'package.json': manifest, ...configs, [test]: framework === 'vitest' ? UNIT : SPEC });
     const inventory = await scan({ root, patterns: [test], framework });
     expect(inventory.configs).toEqual([
-      { relativeFilePath: picked, extends: [], projects: [{ name: '', testDir: '.', dependencies: [] }] },
+      {
+        relativeFilePath: picked,
+        extends: [],
+        projects: [{ name: '', testDir: '.', dependencies: [], recording: null }],
+      },
     ]);
   });
 
@@ -85,7 +89,7 @@ describe('configs', () => {
       {
         relativeFilePath: 'packages/orders/vitest.config.ts',
         extends: ['packages/vitest-config/index.ts', 'packages/vitest-config/broker.ts'],
-        projects: [{ name: 'orders', testDir: 'packages/orders', dependencies: [] }],
+        projects: [{ name: 'orders', testDir: 'packages/orders', dependencies: [], recording: null }],
       },
     ]);
     expect(inventory.diagnostics).toEqual([]);
@@ -110,7 +114,7 @@ describe('configs', () => {
       {
         relativeFilePath: 'playwright.config.ts',
         extends: ['playwright.base.ts'],
-        projects: [{ name: 'chromium', testDir: 'tests', dependencies: [] }],
+        projects: [{ name: 'chromium', testDir: 'tests', dependencies: [], recording: null }],
       },
     ]);
     expect(inventory.diagnostics).toEqual([]);
@@ -161,10 +165,11 @@ describe('configs', () => {
       ].join('\n'),
     });
     const inventory = await scan({ root, framework: 'playwright' });
+    const recording = { trace: { value: 'retain-on-failure', source: null }, video: null, screenshot: null };
     expect(inventory.configs[0].projects).toEqual([
-      { name: 'setup', testDir: 'e2e', dependencies: [] },
-      { name: 'chromium', testDir: 'e2e', dependencies: ['setup'] },
-      { name: 'api', testDir: 'e2e', dependencies: [] },
+      { name: 'setup', testDir: 'e2e', dependencies: [], recording },
+      { name: 'chromium', testDir: 'e2e', dependencies: ['setup'], recording },
+      { name: 'api', testDir: 'e2e', dependencies: [], recording },
     ]);
     expect(inventory.tests.map((test) => [test.title, test.projects, test.hasUnfollowedDependencies])).toEqual([
       ['signs in as a trader', ['setup'], false],

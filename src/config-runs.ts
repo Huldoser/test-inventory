@@ -14,6 +14,7 @@ import {
   type Unknown,
   unknownText,
 } from './config.ts';
+import { workflowCommands } from './workflow-configs.ts';
 import { atLeast } from './frameworks/common.ts';
 import {
   mochaArguments,
@@ -166,6 +167,7 @@ const SCRIPT_RUNNERS = new Set<Framework>(['vitest', 'jest', 'playwright', 'cypr
 type RecordFilter = (test: TestRecord, suites: SuiteRecord[]) => boolean;
 
 interface Route {
+  workflow?: boolean;
   preloaded?: Map<string, Set<string>>;
   config: ConfigFile | null;
   root: string;
@@ -408,6 +410,7 @@ export class ConfigRuns {
     const scripted = new Set<string>();
     if (this.findsFiles && around.length) {
       for (const route of this.scriptRoutesAbove(file)) {
+        if ('workflow' in route && route.workflow) continue;
         if ('selects' in route && route.config) scripted.add(route.config.file);
         if ('launchConfig' in route && route.launchConfig) scripted.add(route.launchConfig.file);
       }
@@ -571,9 +574,9 @@ export class ConfigRuns {
    * names as their root, else the script's, and read a config path from there; the others read it from the script's.
    */
   private routesIn(folder: string): ScriptRoute[] {
-    let routes = this.scriptRoutes.get(folder);
-    if (routes) return routes;
-    routes = [];
+    const cached = this.scriptRoutes.get(folder);
+    if (cached) return cached;
+    const routes: ScriptRoute[] = [];
     const manifest = path.join(folder, 'package.json');
     let scripts: Record<string, unknown> = {};
     try {
@@ -581,55 +584,73 @@ export class ConfigRuns {
     } catch {
       // No package.json, or one the runner can't start from either.
     }
-    const seen = new Set<string>();
+
     const canEnter = (dir: string) => {
       const cwd = path.resolve(folder, dir);
       if (cwd !== this.configs.root && !isInside(this.configs.root, cwd)) return null;
       return statSync(cwd, { throwIfNoEntry: false })?.isDirectory() === true;
     };
-    for (const [name, script] of Object.entries(scripts)) {
-      if (typeof script !== 'string') continue;
-      for (const command of runnerCommands(script, this.framework as ScriptRunner, canEnter)) {
-        const about = `The script ${name} in ${this.configs.relative(manifest)} starts the runner`;
-        if (command.unreadable) {
-          const unknown = `${about} with a config or root the scan can't read without running it, so it can't tell which files that runs; files the configs it reads leave out aren't reported as not run.`;
-          routes.push({ manifest, unknown });
-          continue;
-        }
-        const cwd = path.resolve(folder, command.cwd ?? '.');
-        if (this.framework === 'mocha') {
-          const route = this.mochaRoute(cwd, command.config, command.args as string[]);
-          if (route === null) continue;
-          const key = `${cwd}\0${route.config?.file ?? ''}\0${JSON.stringify([...route.args.options, route.args.positional])}`;
-          if (seen.has(key)) continue;
-          seen.add(key);
-          routes.push({ config: route.config, root: cwd, mocha: route.args });
-          continue;
-        }
-        const root = command.root === null ? cwd : path.resolve(cwd, command.root);
-        const from = this.framework === 'vitest' || this.framework === 'cypress' ? root : cwd;
-        let config: ConfigFile | null;
-        if (command.config === null) config = this.defaultConfigIn(root);
-        else {
-          const target = path.resolve(from, command.config);
-          const stat = statSync(target, { throwIfNoEntry: false });
-          // The runner refuses a config that doesn't exist, so the command runs no file.
-          if (!stat) continue;
-          config = stat.isDirectory() ? this.configs.inFolder(target) : this.configs.at(target);
-          if (config === null) continue;
-        }
-        // A plain Playwright test command and Vitest both collect tests without a config.
-        if (config === null && this.framework !== 'vitest' && !command.playwrightDefaults && !command.filters) continue;
-        const key = `${config?.file ?? ''}\0${root}\0${JSON.stringify(command.filters)}`;
+    const commands = Object.entries(scripts).flatMap(([name, script]) =>
+      typeof script !== 'string'
+        ? []
+        : runnerCommands(script, this.framework as ScriptRunner, canEnter).map((command) => ({
+            command,
+            workflow: false,
+            folder,
+            manifest,
+            about: `The script ${name} in ${this.configs.relative(manifest)} starts the runner`,
+          })),
+    );
+    if (folder === this.configs.root) {
+      for (const run of workflowCommands(folder, this.framework as ScriptRunner, (manifest, unknown) =>
+        routes.push({ manifest, unknown }),
+      ))
+        commands.push({
+          ...run,
+          workflow: true,
+          about: `A workflow step in ${this.configs.relative(run.manifest)} starts the runner`,
+        });
+    }
+    const seen = new Set<string>();
+    for (const { command, folder: start, manifest, about, workflow } of commands) {
+      if (command.unreadable) {
+        const unknown = `${about} with a config or root the scan can't read without running it, so it can't tell which files that runs; files the configs it reads leave out aren't reported as not run.`;
+        routes.push({ manifest, unknown });
+        continue;
+      }
+      const cwd = path.resolve(start, command.cwd ?? '.');
+      if (this.framework === 'mocha') {
+        const route = this.mochaRoute(cwd, command.config, command.args as string[]);
+        if (route === null) continue;
+        const key = `${cwd}\0${route.config?.file ?? ''}\0${JSON.stringify([...route.args.options, route.args.positional])}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        const route: Route = { config, root };
-        if (command.cwd && command.config === null) route.launchConfig = this.defaultConfigIn(folder);
-        if (command.filters) route.selects = this.matchScriptFiles(command.filters, cwd, route);
-        else if (this.framework === 'playwright' && this.findsFiles)
-          route.preloaded = this.unfilteredModules(this.projectsOfRoute(route));
-        routes.push(route);
+        routes.push({ config: route.config, root: cwd, mocha: route.args, workflow });
+        continue;
       }
+      const root = command.root === null ? cwd : path.resolve(cwd, command.root);
+      const from = this.framework === 'vitest' || this.framework === 'cypress' ? root : cwd;
+      let config: ConfigFile | null;
+      if (command.config === null) config = this.defaultConfigIn(root);
+      else {
+        const target = path.resolve(from, command.config);
+        const stat = statSync(target, { throwIfNoEntry: false });
+        // The runner refuses a config that doesn't exist, so the command runs no file.
+        if (!stat) continue;
+        config = stat.isDirectory() ? this.configs.inFolder(target) : this.configs.at(target);
+        if (config === null) continue;
+      }
+      // A plain Playwright test command and Vitest both collect tests without a config.
+      if (config === null && this.framework !== 'vitest' && !command.playwrightDefaults && !command.filters) continue;
+      const key = `${config?.file ?? ''}\0${root}\0${JSON.stringify(command.filters)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const route: Route = { config, root, workflow };
+      if (command.cwd && command.config === null) route.launchConfig = this.defaultConfigIn(start);
+      if (command.filters) route.selects = this.matchScriptFiles(command.filters, cwd, route);
+      else if (this.framework === 'playwright' && this.findsFiles)
+        route.preloaded = this.unfilteredModules(this.projectsOfRoute(route));
+      routes.push(route);
     }
     this.scriptRoutes.set(folder, routes);
     return routes;
@@ -839,6 +860,7 @@ export class ConfigRuns {
       name: about.name,
       testDir: this.configs.relative(about.testDir),
       dependencies: about.dependencies,
+      recording: this.framework === 'playwright' ? recordingSettings(about) : null,
     }));
   }
 
@@ -858,7 +880,7 @@ export class ConfigRuns {
     if (
       this.findsFiles &&
       this.routesIn(this.configs.root).some(
-        (route) => 'mocha' in route && (!config || route.config?.file === config.file),
+        (route) => 'mocha' in route && !route.workflow && (!config || route.config?.file === config.file),
       )
     ) {
       return { config, settings: null, runs: false, projects: null };
@@ -2333,6 +2355,27 @@ function metaIn(setting: Setting): MetaValue | undefined {
   return entries.every(([, value]) => value !== undefined)
     ? (Object.fromEntries(entries) as Record<string, MetaValue>)
     : undefined;
+}
+
+function recordingSettings(project: ProjectAbout): ProjectRecord['recording'] {
+  const read = (key: string) => {
+    const path = ['use', key];
+    const own = settingAt(project.settings, path);
+    const setting = own && !isUnset(own) ? own : settingAt(project.config.settings, path);
+    if (setting === null || isUnset(setting)) return null;
+    const value = metaIn(setting);
+    const source =
+      value === undefined
+        ? unknownText(
+            setting.kind === 'object' && setting.where ? { kind: 'unknown', where: setting.where } : unknownAt(setting),
+          )
+        : null;
+    return { value: value ?? null, source };
+  };
+  const trace = read('trace');
+  const video = read('video');
+  const screenshot = read('screenshot');
+  return trace || video || screenshot ? { trace, video, screenshot } : null;
 }
 
 /** A tag definition from Vitest's `test.tags`; null when the scan can't work out one of its options. */

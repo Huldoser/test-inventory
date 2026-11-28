@@ -38,12 +38,14 @@
         {
           "name": "chromium",
           "testDir": ".",
-          "dependencies": []
+          "dependencies": [],
+          "recording": null
         },
         {
           "name": "webkit",
           "testDir": ".",
-          "dependencies": []
+          "dependencies": [],
+          "recording": null
         }
       ]
     }
@@ -177,6 +179,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -191,6 +194,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": true,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -266,6 +270,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -280,6 +285,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": true,
       "expectCount": 2,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -355,6 +361,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -369,6 +376,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": true,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -446,6 +454,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -460,6 +469,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": true,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -535,6 +545,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "fixedWaits": null,
       "timeout": null,
       "isSlow": false,
       "slowCondition": null,
@@ -549,6 +560,7 @@
       "retriesConfigText": null,
       "repeatsConfigText": null,
       "fixtures": [],
+      "hasAssertionCall": true,
       "expectCount": 1,
       "expectedAssertions": null,
       "expectsAssertions": false,

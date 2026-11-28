@@ -54,13 +54,30 @@ function matches(value: unknown, rule: Schema): boolean {
 
 /** Validates a saved scan before a diff reads its records; projected records and JSON Lines are not full scans. */
 export function checkInventory(value: unknown, name: string): Inventory {
-  // Older complete v1 records predate dependencyGlobs. A saved scan can be shared with another caller.
+  // Fill fields added within v1 without modifying the caller's saved scan.
   if (value && typeof value === 'object' && 'tests' in value && Array.isArray(value.tests)) {
     value = {
       ...value,
       tests: value.tests.map((test: unknown) =>
-        test && typeof test === 'object' && !('dependencyGlobs' in test) ? { ...test, dependencyGlobs: [] } : test,
+        test && typeof test === 'object'
+          ? { dependencyGlobs: [], fixedWaits: null, hasAssertionCall: null, ...test }
+          : test,
       ),
+    };
+  }
+  if (value && typeof value === 'object' && 'configs' in value && Array.isArray(value.configs)) {
+    value = {
+      ...value,
+      configs: value.configs.map((config: unknown) => {
+        if (!config || typeof config !== 'object' || !('projects' in config) || !Array.isArray(config.projects))
+          return config;
+        return {
+          ...config,
+          projects: config.projects.map((project: unknown) =>
+            project && typeof project === 'object' ? { recording: null, ...project } : project,
+          ),
+        };
+      }),
     };
   }
   let valid = false;

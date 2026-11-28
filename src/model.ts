@@ -251,6 +251,8 @@ export interface Adapter {
     block: Extract<Node, { type: 'BlockStatement' }>,
     scopes: readonly Node[],
   ): 'next' | 'return' | 'throw' | 'unknown';
+  /** Custom registration methods assigned to this runner function in the file. */
+  methodsOf?(object: Expression, scopes: readonly Node[]): Map<string, FunctionNode> | null;
   classify(call: CallExpression, context: CallContext): ApiCall | null;
   /**
    * The test or describe function a value holds, in the adapter's own terms, as `it.skip` in `return it.skip`; null

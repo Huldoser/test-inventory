@@ -199,6 +199,25 @@ describe('run', () => {
     });
   });
 
+  it('lists unconditional skips without a reason while keeping platform guards in the broader search', async () => {
+    const root = project({
+      'tests/markets.test.ts': `import { describe, it } from 'vitest';
+it.skip('submits a market order', () => {});
+describe.skipIf(process.platform === 'win32')('US desk', () => {
+  it('opens the session', () => {});
+});
+it('confirms the trade', () => {});`,
+    });
+    const filters = ['tests/*.test.ts', '--framework', 'vitest', '--without-reason', '--fields', 'title'];
+    const broad = await cli(filters, root);
+    expect(JSON.parse(broad.stdout)).toMatchObject({
+      tests: [{ title: 'submits a market order' }, { title: 'opens the session' }],
+    });
+    const narrow = await cli([...filters, '--unconditional'], root);
+    expect(narrow).toMatchObject({ code: 0, stderr: '' });
+    expect(JSON.parse(narrow.stdout)).toMatchObject({ tests: [{ title: 'submits a market order' }] });
+  });
+
   it('keeps the tests that pass every filter and writes the picked keys as JSON Lines', async () => {
     const root = project({
       'package.json': PLAYWRIGHT_PACKAGE,
