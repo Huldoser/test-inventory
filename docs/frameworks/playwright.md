@@ -102,8 +102,7 @@ A matching enclosing `test.describe` can still select tests it contains.
 :::
 
 A config chosen with the runner's `--config` counts when a package.json script in the file's folder or above names it,
-including discovery without globs when the file has no config above it, or one the scan can't read. A config named
-only in a CI workflow isn't read. A config built by a function the project writes, such as `configureE2e({ port: 3002 })`
+including discovery without globs when the file has no config above it, or one the scan can't read. A direct GitHub Actions step can also name the config, as in [workflow config discovery](/reference/output#configs). A config built by a function the project writes, such as `configureE2e({ port: 3002 })`
 imported from a local file or a workspace package, is read from what the function returns, with its parameters set
 from the call's arguments. One from an installed package, an async one, or one with more than one `return` cannot be
 worked out.

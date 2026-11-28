@@ -389,9 +389,17 @@ set before it, `cross-env`, `dotenv --`, `xvfb-run`, `xvfb-maybe`, the coverage 
 package managers that start a binary. When a script runs `playwright test` with or without simple file arguments in a folder without a config,
 discovery applies the default Playwright file matcher in that folder. The file's `config` is `null`.
 Currents' `pwc` and `pwc-p` count as Playwright, with the `--config` they pass on, and its `cypress-cloud` as Cypress,
-with `--config-file` and `--project`. Scripts that start the runner through a wrapper of their own, and configs only a
-CI workflow names, aren't followed. A file that a collected test file
-imports gets no warning either, as its tests run in that file.
+with `--config-file` and `--project`. A file that a collected test file imports gets no warning either, as its tests run in that file.
+
+GitHub Actions can add a config through a direct runner command in a `jobs.<job>.steps` block in
+`.github/workflows/*.yml` or `*.yaml`. The command must explicitly name its config, for example
+`pnpm -C e2e exec playwright test -c playwright.visual.config.ts`. The scan reads a literal step working directory
+or the job or workflow `defaults.run.working-directory`. A computed config, directory or command argument leaves
+collection unknown. A local test wrapper passed a config flag also leaves collection unknown.
+The scan reads block mappings, step lists, and simple shell commands including literal and folded blocks. It leaves
+out steps disabled by literal false, custom shells, and commands following a checkout of another repository,
+revision or directory. Reusable workflows, other CI systems, dynamically assembled commands and arbitrary wrappers
+are outside discovery. A workflow route identifies a possible collection command. It does not establish which job ran.
 
 During discovery, a config used by a filtered package command contributes the files selected by its scripts.
 Vitest file filters support Windows short paths such as `C:/DESK~1/orders.spec.js`.

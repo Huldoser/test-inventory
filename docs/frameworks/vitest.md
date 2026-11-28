@@ -65,8 +65,7 @@ A local module can re-export a Vitest test function under another name. For a Ja
 and a callback, Vitest reads those three arguments even if more follow. The scan keeps the timeout in the options.
 
 The scan finds `vitest.config.*`, or `vite.config.*` when absent, in the test file's folder and its ancestors.
-A config elsewhere that reaches the file counts only when a package.json script in the file's folder or above names
-it, as in `vitest run --config vitest.config.integration.mts`; its globs are then read from the folder the script runs
+A config elsewhere that reaches the file counts when a package.json script in the file's folder or above, or a [GitHub Actions step](/reference/output#configs), names it, as in `vitest run --config vitest.config.integration.mts`; its globs are then read from the folder the script runs
 in, or its `--root`. Without globs, such a file is also found when no config above it runs it, or the scan can't read
 the one there. A script that starts Vitest in a package without a config runs Vitest's defaults there, and
 before Vitest 5 the config above it. It reads file and project selection,

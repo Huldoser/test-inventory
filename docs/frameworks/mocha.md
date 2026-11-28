@@ -76,6 +76,7 @@ Mocha combines command-line and configured specs, extensions, preloaded files an
 
 Mocha reads comma-separated extension and preload lists, including preloads given as a module path without its
 extension or as a directory with an index file. Both `ignore` and `exclude` apply to the path each spec produces.
+A [GitHub Actions step](/reference/output#configs) can also select a Mocha config with `--config`.
 Extensionless preloads are also discovered when the project root is a directory link.
 Glob lookup follows Mocha's character classes and extended patterns. A single-character class such as `[a]`
 also participates in Mocha's extension lookup when the named path does not exist.

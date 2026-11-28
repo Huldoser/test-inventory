@@ -30,8 +30,7 @@ is known. An async function, a function from an installed package and a call wit
 out. A run setting chosen by a condition, such as `retries: process.env.CI ? 2 : 0`, is `null` with source `config`;
 `retriesConfigText` and the other `ConfigText` keys keep its source. A config a package.json script passes on the
 runner's command line decides which scanned files run. Without globs, files are also discovered through those scripts
-when no config above the file runs it, or the scan can't read the one there. A config that only a CI workflow or a
-wrapper script names is not read.
+when no config above the file runs it, or the scan can't read the one there. A direct GitHub Actions step can also select a config, using its working directory. See [workflow config discovery](/reference/output#configs) for the supported command forms.
 
 A glob a script passes is read as the runner reads it, with `**` at any depth. npm, pnpm and Yarn run scripts with
 `sh` on Linux and macOS, which expands an unquoted glob before the runner sees it, and there `**` matches one folder
@@ -324,8 +323,7 @@ something included. Some of what a test runs is out of its reach:
   with negative entries. It accepts relative paths with simple names, stars and globstars, and an optional literal
   boolean `eager`. Eager and lazy matches both contribute possible dependencies. Aliases, other options, paths leaving
   the project and directories the scan cannot safely read keep the call marked unfollowed.
-- A config the runner's `--config` selects for a file a config found by name runs too, or that only a CI workflow or
-  a wrapper script names. A setup path computed at runtime, such as `setupFiles: process.env.SETUP`, or a
+- A config the runner's `--config` selects for a file a config found by name runs too, or that only an unsupported CI system or wrapper selects. A setup path computed at runtime, such as `setupFiles: process.env.SETUP`, or a
   nonexistent path gives a `dependency-not-followed` warning. `require.resolve('./global-setup')` and
   `import.meta.resolve('./global-setup.ts')` of a file that exists are followed, from the config's folder.
 - Types, which do not run. For `*.test-d.ts` type tests, the hash follows their types instead.

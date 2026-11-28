@@ -68,7 +68,7 @@ become projects. Explicit scan globs still need to match the testing type's `spe
 as run, as with `cypress run --spec`. Component selection also excludes the e2e `specPattern` matches. A file the
 root config leaves out, or may not run when the scan can't read it, also runs when a package.json script in its folder or above starts Cypress with a config that
 takes it, named with `--config-file` or found where the script starts; its `specPattern` is read from that folder, or
-from `--project`.
+from `--project`. A [GitHub Actions step](/reference/output#configs) can also select a config with `--config-file`.
 
 The testing type's `retries`, otherwise the config's, applies; an object uses `runMode`. Support files,
 including the default support file, enter dependency hashes but are not executed. Browser-dependent skips

@@ -1,0 +1,175 @@
+import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { readFailure } from './files.ts';
+import { runnerCommands, type RunnerCommand, type ScriptRunner } from './node-scripts.ts';
+import { readYaml } from './yaml.ts';
+
+interface Block {
+  value: string;
+  lines: string[];
+}
+
+/** Reads one level of a block mapping. Nested mappings and scalar bodies belong to their own key. */
+function fields(lines: string[]): Map<string, Block> {
+  const found = new Map<string, Block>();
+  const indent = lines[0]?.search(/\S/);
+  let current: Block | undefined;
+  for (const line of lines) {
+    const at = line.search(/\S/);
+    if (at > indent || (at === indent && /^\s*- /.test(line))) {
+      current?.lines.push(line);
+      continue;
+    }
+    current = undefined;
+    const entry = /^([\w.-]+):(?:\s+(.*))?$/.exec(line.trim());
+    if (at === indent && entry) {
+      current = { value: entry.at(2) ?? '', lines: [] };
+      found.set(entry[1], current);
+    }
+  }
+  return found;
+}
+
+function mapping(block?: Block): Map<string, Block> {
+  return fields(block && (!block.value || block.value.startsWith('#')) ? block.lines : []);
+}
+
+/** Split a block sequence into its step mappings, retaining indentation of the first key after each dash. */
+function steps(block?: Block): Map<string, Block>[] {
+  const items: string[][] = [];
+  const lines = block?.lines ?? [];
+  const indent = lines[0]?.search(/\S/);
+  for (const line of lines) {
+    const match = /^( *)-( +|$)/.exec(line);
+    if (match?.[1].length === indent) {
+      const first = line.slice(match[0].length);
+      items.push(first ? [' '.repeat(match[0].length) + first] : []);
+    } else items.at(-1)?.push(line);
+  }
+  return items.map(fields);
+}
+
+/** A step scalar. An unreadable working directory stays unknown instead of falling back to the root. */
+function scalar(block: Block): string | null {
+  if (/^[|>][-+]?\s*(?:#.*)?$/.test(block.value)) {
+    return block.lines.map((line) => line.trim()).join(block.value.startsWith('|') ? '\n' : ' ');
+  }
+  try {
+    const value = readYaml('value: ' + [block.value, ...block.lines.map((line) => line.trim())].join(' '));
+    const item = (value as Record<string, unknown>).value;
+    return typeof item === 'string' ? item : null;
+  } catch {
+    return null;
+  }
+}
+
+function defaults(record: Map<string, Block>): Map<string, Block> {
+  return mapping(mapping(record.get('defaults')).get('run'));
+}
+
+function disabled(record: Map<string, Block>): boolean {
+  const value = record.get('if')?.value;
+  return value !== undefined && /^(?:false|\$\{\{\s*false\s*\}\})\s*(?:#.*)?$/i.test(value);
+}
+
+function* runSteps(text: string) {
+  const lines = text.split(/\r?\n/).filter((line) => line.trim() && !line.trimStart().startsWith('#'));
+  const workflow = fields(lines);
+  const global = defaults(workflow);
+  for (const job of mapping(workflow.get('jobs')).values()) {
+    const record = mapping(job);
+    if (disabled(record)) continue;
+    const local = defaults(record);
+    let ownCheckout = true;
+    for (const step of steps(record.get('steps'))) {
+      if (disabled(step)) continue;
+      const uses = step.get('uses');
+      if (uses && /^actions\/checkout@/i.test(scalar(uses) ?? '')) {
+        const options = mapping(step.get('with'));
+        // Another repository, revision or destination cannot establish collection from the scanned checkout.
+        ownCheckout = !['repository', 'ref', 'path'].some((key) => options.has(key)) && !step.get('with')?.value;
+      }
+      const shell = step.get('shell') ?? local.get('shell') ?? global.get('shell');
+      if (!ownCheckout || (shell && !['bash', 'sh'].includes(scalar(shell) ?? ''))) continue;
+      const run = step.get('run');
+      if (!run) continue;
+      const script = scalar(run);
+      if (!script) continue;
+      const directory =
+        step.get('working-directory') ?? local.get('working-directory') ?? global.get('working-directory');
+      yield { script, directory: directory ? scalar(directory) : '.' };
+    }
+  }
+}
+
+/** A missing literal path cannot run; a link or path outside the checkout leaves the selection unknown. */
+function local(root: string, file: string): 'present' | 'missing' | 'unknown' {
+  const relative = path.relative(root, file);
+  if (relative.split(path.sep).includes('..') || path.isAbsolute(relative)) return 'unknown';
+  if (!statSync(file, { throwIfNoEntry: false })) return 'missing';
+  return path.relative(realpathSync(root), realpathSync(file)) === relative ? 'present' : 'unknown';
+}
+
+export interface WorkflowCommand {
+  manifest: string;
+  folder: string;
+  command: RunnerCommand;
+}
+
+/** Direct shell commands can share a working directory across lines. Shell data and compound programs are opaque. */
+function directScript(script: string): string | null {
+  const joined = script.replaceAll(/\\\r?\n/g, '');
+  if (/<<|(?:^|\n)\s*(?:if|for|while|case|function)\s/.test(joined)) return null;
+  return joined.split('\n').join('; ');
+}
+
+/** Only explicit config selections contribute a route. A plain runner call leaves normal discovery alone. */
+export function workflowCommands(
+  root: string,
+  runner: ScriptRunner,
+  unreadable: (file: string, message: string) => void,
+): WorkflowCommand[] {
+  const folder = path.join(root, '.github', 'workflows');
+  const result: WorkflowCommand[] = [];
+  let source = folder;
+  try {
+    if (local(root, folder) !== 'present' || !statSync(folder).isDirectory()) return result;
+    const names = readdirSync(folder, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && /\.ya?ml$/.test(entry.name))
+      .map((entry) => entry.name)
+      .sort();
+    for (const name of names) {
+      source = path.join(folder, name);
+      for (const { script, directory } of runSteps(readFileSync(source, 'utf8'))) {
+        const direct = directScript(script);
+        if (direct === null) continue;
+        const cwd = path.resolve(root, directory ?? '.');
+        const cwdState = directory !== null && /^[\p{L}\p{N}_ ./-]+$/u.test(directory) ? local(root, cwd) : 'unknown';
+        if (cwdState === 'missing') continue;
+        const commands = runnerCommands(
+          direct,
+          runner,
+          (dir) => {
+            const state = local(root, path.resolve(cwd, dir));
+            return state === 'unknown' ? null : state === 'present';
+          },
+          true,
+        );
+        for (const command of commands) {
+          if (command.config === null && !command.unreadable) continue;
+          const launch = path.resolve(cwd, command.cwd ?? '.');
+          const base = runner === 'vitest' || runner === 'cypress' ? path.resolve(launch, command.root ?? '.') : launch;
+          if (!command.unreadable && cwdState === 'present') {
+            const locations = [local(root, base), local(root, path.resolve(base, command.config as string))];
+            if (locations.includes('missing') && !locations.includes('unknown')) continue;
+            command.unreadable = locations.includes('unknown');
+          } else command.unreadable = true;
+          result.push({ manifest: source, folder: cwd, command });
+        }
+      }
+    }
+  } catch (error) {
+    unreadable(source, `The workflow configs could not be checked: ${readFailure(error)}.`);
+  }
+  return result;
+}
