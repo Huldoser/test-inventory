@@ -1,5 +1,25 @@
 # test-inventory
 
+## 0.13.0
+
+### Minor Changes
+
+- [#164](https://github.com/Huldoser/test-inventory/pull/164) [`de4ccd1`](https://github.com/Huldoser/test-inventory/commit/de4ccd1b7753ce5b3f86b8b0f09c86702becec37) - Report whether a test callback contains a recognized assertion call. Keep the result unknown for opaque helpers and callbacks that cannot be inspected, and when reading older inventories.
+
+- [#164](https://github.com/Huldoser/test-inventory/pull/164) [`de4ccd1`](https://github.com/Huldoser/test-inventory/commit/de4ccd1b7753ce5b3f86b8b0f09c86702becec37) - Add the CLI `--unconditional` and library `unconditional` filters. Combine them with a skip state and the reason filter to find tests always skipped without explanation.
+
+  Follow Jasmine generator recovery when a delegated iterable is read before its lexical initialization. Emit an `unresolved-iterator` diagnostic when setup can supply the iterable at runtime.
+
+- [#164](https://github.com/Huldoser/test-inventory/pull/164) [`de4ccd1`](https://github.com/Huldoser/test-inventory/commit/de4ccd1b7753ce5b3f86b8b0f09c86702becec37) - Report Playwright fixed-wait milliseconds per test, with shared hook waits and nonliteral durations identified. Report each project's configured trace, video and screenshot settings, including conditional source text.
+
+### Patch Changes
+
+- [#164](https://github.com/Huldoser/test-inventory/pull/164) [`de4ccd1`](https://github.com/Huldoser/test-inventory/commit/de4ccd1b7753ce5b3f86b8b0f09c86702becec37) - Follow locally assigned Mocha registration methods at each call, including the supplied test title and condition.
+
+- [#164](https://github.com/Huldoser/test-inventory/pull/164) [`de4ccd1`](https://github.com/Huldoser/test-inventory/commit/de4ccd1b7753ce5b3f86b8b0f09c86702becec37) - Keep collected suites and tests when dependency analysis fails. Flag affected dependency hashes as incomplete and report where the analysis stopped.
+
+- [#164](https://github.com/Huldoser/test-inventory/pull/164) [`de4ccd1`](https://github.com/Huldoser/test-inventory/commit/de4ccd1b7753ce5b3f86b8b0f09c86702becec37) - Discover explicitly selected runner configs in GitHub Actions, including literal working directories and pnpm's directory option. Keep collection unknown when a workflow computes the config.
+
 ## 0.12.3
 
 ### Patch Changes
