@@ -72,9 +72,12 @@ function disabled(record: Map<string, Block>): boolean {
   return value !== undefined && /^(?:false|\$\{\{\s*false\s*\}\})\s*(?:#.*)?$/i.test(value);
 }
 
-function* runSteps(text: string) {
+function parseWorkflow(text: string) {
   const lines = text.split(/\r?\n/).filter((line) => line.trim() && !line.trimStart().startsWith('#'));
-  const workflow = fields(lines);
+  return fields(lines);
+}
+
+function* runSteps(workflow: Map<string, Block>) {
   const global = defaults(workflow);
   for (const job of mapping(workflow.get('jobs')).values()) {
     const record = mapping(job);
@@ -123,6 +126,26 @@ function directScript(script: string): string | null {
   return joined.split('\n').join('; ');
 }
 
+/** Bind only declared string inputs with literal path words. Other expressions keep discovery uncertain. */
+function callSteps(workflow: Map<string, Block>, callers: (Map<string, Block> | null)[]) {
+  const triggers = mapping(workflow.get('on'));
+  const inputs = mapping(mapping(triggers.get('workflow_call')).get('inputs'));
+  const steps = [...runSteps(workflow)];
+  if (!inputs.size || !callers.length) return steps;
+  const bound = callers.flatMap((caller) => {
+    if (!caller) return steps;
+    const bind = (text: string) =>
+      text.replace(/\$\{\{\s*inputs\.([\w-]+)\s*\}\}/g, (expression: string, key: string) => {
+        const declaration = mapping(inputs.get(key));
+        const block = caller.get(key) ?? declaration.get('default');
+        const value = block && scalar(block);
+        return declaration.get('type')?.value === 'string' && value && /^[\w./-]+$/.test(value) ? value : expression;
+      });
+    return steps.map(({ script, directory }) => ({ script: bind(script), directory: directory && bind(directory) }));
+  });
+  return triggers.size === 1 ? bound : [...steps, ...bound];
+}
+
 /** Only explicit config selections contribute a route. A plain runner call leaves normal discovery alone. */
 export function workflowCommands(
   root: string,
@@ -138,9 +161,27 @@ export function workflowCommands(
       .filter((entry) => entry.isFile() && /\.ya?ml$/.test(entry.name))
       .map((entry) => entry.name)
       .sort();
+    const workflows = new Map<string, Map<string, Block>>();
+    const callers = new Map<string, (Map<string, Block> | null)[]>();
     for (const name of names) {
       source = path.join(folder, name);
-      for (const { script, directory } of runSteps(readFileSync(source, 'utf8'))) {
+      const workflow = parseWorkflow(readFileSync(source, 'utf8'));
+      workflows.set(name, workflow);
+      for (const job of mapping(workflow.get('jobs')).values()) {
+        const record = mapping(job);
+        const uses = record.get('uses');
+        if (!uses || disabled(record)) continue;
+        const target = /^[.$]\/\.github\/workflows\/([^/@]+\.ya?ml)$/.exec(scalar(uses) ?? '');
+        if (!target) continue;
+        const calls = callers.get(target[1]) ?? [];
+        const options = record.get('with');
+        calls.push(options?.value && !options.value.startsWith('#') ? null : mapping(options));
+        callers.set(target[1], calls);
+      }
+    }
+    for (const [name, workflow] of workflows) {
+      source = path.join(folder, name);
+      for (const { script, directory } of callSteps(workflow, callers.get(name) ?? [])) {
         const direct = directScript(script);
         if (direct === null) continue;
         const cwd = path.resolve(root, directory ?? '.');

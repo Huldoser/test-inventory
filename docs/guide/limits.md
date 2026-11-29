@@ -30,7 +30,7 @@ is known. An async function, a function from an installed package and a call wit
 out. A run setting chosen by a condition, such as `retries: process.env.CI ? 2 : 0`, is `null` with source `config`;
 `retriesConfigText` and the other `ConfigText` keys keep its source. A config a package.json script passes on the
 runner's command line decides which scanned files run. Without globs, files are also discovered through those scripts
-when no config above the file runs it, or the scan can't read the one there. A direct GitHub Actions step can also select a config, using its working directory. See [workflow config discovery](/reference/output#configs) for the supported command forms.
+when no config above the file runs it, or the scan can't read the one there. A direct GitHub Actions step can also select a config, using its working directory or literal inputs passed to a local reusable workflow. See [workflow config discovery](/reference/output#configs) for the supported command forms.
 
 A glob a script passes is read as the runner reads it, with `**` at any depth. npm, pnpm and Yarn run scripts with
 `sh` on Linux and macOS, which expands an unquoted glob before the runner sees it, and there `**` matches one folder

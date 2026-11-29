@@ -274,9 +274,11 @@ export function runnerCommands(
       }
       continue;
     }
-    const started = programOf(words);
+    const commandWords = workflow && words[0] === 'exec' ? words.slice(1) : words;
+    if (commandWords !== words && /^\w+=/.test(commandWords[0])) continue;
+    const started = programOf(commandWords);
     if (!started || !Object.hasOwn(programs, started.program)) {
-      if (workflow && testLauncherWithConfig(words)) found.push({ config: null, root: null, unreadable: true });
+      if (workflow && testLauncherWithConfig(commandWords)) found.push({ config: null, root: null, unreadable: true });
       continue;
     }
     const subcommands = programs[started.program];

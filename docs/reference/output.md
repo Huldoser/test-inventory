@@ -410,8 +410,10 @@ or the job or workflow `defaults.run.working-directory`. A computed config, dire
 collection unknown. A local test wrapper passed a config flag also leaves collection unknown.
 The scan reads block mappings, step lists, and simple shell commands including literal and folded blocks. It leaves
 out steps disabled by literal false, custom shells, and commands following a checkout of another repository,
-revision or directory. Reusable workflows, other CI systems, dynamically assembled commands and arbitrary wrappers
-are outside discovery. A workflow route identifies a possible collection command. It does not establish which job ran.
+revision or directory. A shell `exec` can launch the runner or its package manager. For a same-repository reusable workflow
+called by a job with `./.github/workflows/` or `$/.github/workflows/`, discovery can read declared string inputs
+from a block-style `with` mapping or a literal default. Input values containing shell syntax or spaces stay unknown.
+Remote workflows, other CI systems, dynamically assembled commands and arbitrary wrappers are outside discovery. A workflow route identifies a possible collection command. It does not establish which job ran.
 
 During discovery, a config used by a filtered package command contributes the files selected by its scripts.
 Vitest file filters support Windows short paths such as `C:/DESK~1/orders.spec.js`.

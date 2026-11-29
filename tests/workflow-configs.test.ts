@@ -172,6 +172,10 @@ it.each([
   ['missing config', ['    steps:', '      - run: vitest -c missing.ts']],
   ['missing folder', ['    steps:', '      - working-directory: missing', '        run: vitest -c integration.ts']],
   ['reusable workflow', ['    uses: ./.github/workflows/checks.yml']],
+  [
+    'exec with an assignment for its executable',
+    ['    steps:', '      - run: exec CI=true vitest -c packages/trading/integration.ts'],
+  ],
 ])('keeps an excluded file when a %s provides no collection route', async (_case, lines) => {
   const root = project({ ...files, '.github/workflows/check.yml': ['jobs:', '  fees:', ...lines].join('\n') });
   const { diagnostics } = await scan({ root, framework: 'vitest', patterns: ['**/*.spec.ts'] });
@@ -266,4 +270,116 @@ it('keeps a config reached through a directory link outside the checkout unknown
   expect(
     (await scan({ root, framework: 'vitest', patterns: ['**/*.spec.ts'] })).diagnostics.map((d) => d.code),
   ).toEqual(['config-value-unknown']);
+});
+
+const reusable = [
+  'on:',
+  '  workflow_call:',
+  '    inputs:',
+  '      config:',
+  '        type: string',
+  'jobs:',
+  '  fees:',
+  '    steps:',
+  '      - working-directory: packages/trading',
+  '        run: vitest run -c "${{ inputs.config }}"',
+].join('\n');
+
+it.each(['.', '$'])('collects a config passed by a local reusable workflow caller with %s/', async (prefix) => {
+  const root = project({
+    ...files,
+    '.github/workflows/check.yml': reusable,
+    '.github/workflows/ci.yml': [
+      'jobs:',
+      '  fees:',
+      '    uses: ' + prefix + '/.github/workflows/check.yml',
+      '    with:',
+      '      config: integration.ts',
+    ].join('\n'),
+  });
+  expect((await scan({ root, framework: 'vitest' })).files.map((f) => f.config)).toContain(
+    'packages/trading/integration.ts',
+  );
+});
+
+it('collects a config selected by a runner launched with shell exec', async () => {
+  const root = project({
+    ...files,
+    '.github/workflows/ci.yml':
+      'jobs:\n  fees:\n    steps:\n      - run: cd packages/trading && exec npx vitest run -c integration.ts',
+  });
+  expect((await scan({ root, framework: 'vitest' })).files.map((f) => f.config)).toContain(
+    'packages/trading/integration.ts',
+  );
+});
+
+it.each([
+  ['dynamic input', '    with:\n      config: ${{ matrix.config }}', reusable],
+  ['unknown input', '    with:\n      config: integration.ts', reusable.replace('inputs.config', 'inputs.other')],
+  ['missing value', '', reusable],
+  ['non-string input', '    with:\n      config: integration.ts', reusable.replace('type: string', 'type: number')],
+  ['remote caller', 'REMOTE', reusable],
+  ['nonliteral caller', 'ALIAS', reusable],
+  ['disabled caller', '    if: false\n    with:\n      config: integration.ts', reusable],
+  ['inline options', '    with: { config: integration.ts }', reusable],
+])('keeps a reusable workflow selection unknown for a %s', async (_name, options, workflow) => {
+  const uses =
+    options === 'REMOTE'
+      ? 'vendor/actions/.github/workflows/check.yml@main'
+      : options === 'ALIAS'
+        ? '*reference'
+        : './.github/workflows/check.yml';
+  const root = project({
+    ...files,
+    '.github/workflows/check.yml': workflow,
+    '.github/workflows/call.yml': [
+      'jobs:',
+      '  fees:',
+      '    uses: ' + uses,
+      options.startsWith(' ') ? options : '',
+    ].join('\n'),
+  });
+  expect(
+    (await scan({ root, framework: 'vitest', patterns: ['**/*.spec.ts'] })).diagnostics.map((d) => d.code),
+  ).toContain('config-value-unknown');
+});
+
+it('reads a reusable workflow default while retaining unknown membership for a separate event', async () => {
+  const root = project({
+    ...files,
+    '.github/workflows/call.yml': 'jobs:\n  fees:\n    uses: ./.github/workflows/check.yml',
+    '.github/workflows/check.yml': reusable
+      .replace('  workflow_call:', '  push:\n  workflow_call:')
+      .replace('type: string', 'type: string\n        default: integration.ts'),
+  });
+  const result = await scan({ root, framework: 'vitest' });
+  expect(result.files.map((f) => f.config)).toContain('packages/trading/integration.ts');
+  expect(result.diagnostics.map((d) => d.code)).toContain('config-value-unknown');
+});
+
+it('retains a second caller and an opaque launcher reached through exec', async () => {
+  const root = project({
+    ...files,
+    '.github/workflows/check.yml': reusable,
+    '.github/workflows/ci.yml': [
+      'jobs:',
+      '  unit:',
+      '    uses: ./.github/workflows/check.yml',
+      '    with:',
+      '      config: missing.ts',
+      '  integration:',
+      '    uses: ./.github/workflows/check.yml',
+      '    with:',
+      '      config: integration.ts',
+      '  other:',
+      '    steps:',
+      '      - run: exec node scripts/run-tests.js -c "$CONFIG"',
+    ].join('\n'),
+  });
+  const result = await scan({ root, framework: 'vitest' });
+  expect(result.files.map((f) => f.config)).toContain('packages/trading/integration.ts');
+  expect(result.diagnostics.map((d) => [d.code, d.relativeFilePath])).toContainEqual([
+    'config-value-unknown',
+    '.github/workflows/ci.yml',
+  ]);
 });
