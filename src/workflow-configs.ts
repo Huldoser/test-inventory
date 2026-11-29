@@ -21,10 +21,10 @@ function fields(lines: string[]): Map<string, Block> {
       continue;
     }
     current = undefined;
-    const entry = /^([\w.-]+):(?:\s+(.*))?$/.exec(line.trim());
+    const entry = /^(["']?)([\w.-]+)\1:(?:\s+(.*))?$/.exec(line.trim());
     if (at === indent && entry) {
-      current = { value: entry.at(2) ?? '', lines: [] };
-      found.set(entry[1], current);
+      current = { value: entry.at(3) ?? '', lines: [] };
+      found.set(entry[2], current);
     }
   }
   return found;
@@ -139,7 +139,8 @@ function callSteps(workflow: Map<string, Block>, callers: (Map<string, Block> | 
         const declaration = mapping(inputs.get(key));
         const block = caller.get(key) ?? declaration.get('default');
         const value = block && scalar(block);
-        return declaration.get('type')?.value === 'string' && value && /^[\w./-]+$/.test(value) ? value : expression;
+        const type = declaration.get('type');
+        return type && scalar(type) === 'string' && value && /^[\w./-]+$/.test(value) ? value : expression;
       });
     return steps.map(({ script, directory }) => ({ script: bind(script), directory: directory && bind(directory) }));
   });

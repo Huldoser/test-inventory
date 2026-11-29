@@ -354,3 +354,19 @@ it('distinguishes a local test wrapper from unrelated shell commands in workflow
   );
   expect(commands).toEqual([{ config: null, root: null, unreadable: true }]);
 });
+
+it.each([
+  ['exec true; vitest -c pricing.ts', []],
+  ['exec true && vitest -c pricing.ts', []],
+  ['exec vitest -c fees.ts; vitest -c pricing.ts', ['fees.ts']],
+  ['exec true | cat; vitest -c pricing.ts', ['pricing.ts']],
+  ['echo ready | exec true; vitest -c pricing.ts', ['pricing.ts']],
+  ['true && exec true; vitest -c pricing.ts', []],
+  ['false || exec true; vitest -c pricing.ts', []],
+  ['probe && exec true && vitest -c fees.ts; vitest -c pricing.ts', ['pricing.ts']],
+  ['probe || exec true || vitest -c fees.ts; vitest -c pricing.ts', ['pricing.ts']],
+  ['exec; vitest -c pricing.ts', ['pricing.ts']],
+  ['exec >report.log; vitest -c pricing.ts', ['pricing.ts']],
+] as const)('follows the workflow shell lifetime for %s', (command, configs) => {
+  expect(runnerCommands(command, 'vitest', undefined, true).map((run) => run.config)).toEqual(configs);
+});

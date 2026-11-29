@@ -383,3 +383,19 @@ it('retains a second caller and an opaque launcher reached through exec', async 
     '.github/workflows/ci.yml',
   ]);
 });
+
+it.each([
+  ['quoted trigger', reusable.replace('on:', '"on":')],
+  ['quoted type', reusable.replace('type: string', "type: 'string'")],
+  ['commented type', reusable.replace('type: string', 'type: string # a config path')],
+])('reads the reusable config input with a %s', async (_label, workflow) => {
+  const root = project({
+    ...files,
+    '.github/workflows/check.yml': workflow,
+    '.github/workflows/ci.yml':
+      'jobs:\n  fees:\n    uses: ./.github/workflows/check.yml\n    with:\n      config: integration.ts',
+  });
+  expect((await scan({ root, framework: 'vitest' })).files.map((f) => f.config)).toContain(
+    'packages/trading/integration.ts',
+  );
+});

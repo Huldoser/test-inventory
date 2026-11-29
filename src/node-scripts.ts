@@ -251,10 +251,13 @@ export function runnerCommands(
   let cwd: string | null = '.';
   let previous = '';
   let success: boolean | null = null;
+  let replaced = false;
   for (const { words, next } of commandsOf(script)) {
+    if (replaced) break;
     const before = previous;
     previous = next;
     if ((before === '&&' && success === false) || (before === '||' && success === true)) continue;
+    const conditional = success === null && (before === '&&' || before === '||');
     success = null;
     if (words.length === 1 && ['true', 'false', ':'].includes(words[0])) {
       success = words[0] !== 'false';
@@ -275,7 +278,14 @@ export function runnerCommands(
       continue;
     }
     const commandWords = workflow && words[0] === 'exec' ? words.slice(1) : words;
-    if (commandWords !== words && /^\w+=/.test(commandWords[0])) continue;
+    if (commandWords !== words) {
+      if (/^\w+=/.test(commandWords[0])) continue;
+      // A pipeline runs exec in a child. A conditional exec leaves only the path that skipped it.
+      if (before !== '|' && next !== '|' && /^[\w./]/.test(commandWords.at(0) ?? '')) {
+        if (conditional) success = before === '||';
+        else replaced = true;
+      }
+    }
     const started = programOf(commandWords);
     if (!started || !Object.hasOwn(programs, started.program)) {
       if (workflow && testLauncherWithConfig(commandWords)) found.push({ config: null, root: null, unreadable: true });
