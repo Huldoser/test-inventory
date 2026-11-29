@@ -165,7 +165,13 @@ export function workflowCommands(
     const callers = new Map<string, (Map<string, Block> | null)[]>();
     for (const name of names) {
       source = path.join(folder, name);
-      const workflow = parseWorkflow(readFileSync(source, 'utf8'));
+      let workflow: Map<string, Block>;
+      try {
+        workflow = parseWorkflow(readFileSync(source, 'utf8'));
+      } catch (error) {
+        unreadable(source, `The workflow configs could not be checked: ${readFailure(error)}.`);
+        continue;
+      }
       workflows.set(name, workflow);
       for (const job of mapping(workflow.get('jobs')).values()) {
         const record = mapping(job);
