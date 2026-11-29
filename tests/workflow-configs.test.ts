@@ -399,3 +399,61 @@ it.each([
     'packages/trading/integration.ts',
   );
 });
+
+const feesRun = 'vitest run -c integration.ts';
+
+it.each([
+  ['comment with a command', ['true # later; ' + feesRun], false],
+  ['comment with a heredoc marker', ['true # <<NOTES', feesRun], true],
+  ['comment after AND', ['false && # optional', feesRun], false],
+  ['continued AND', ['false &&', feesRun], false],
+  ['continued OR', ['true ||', feesRun], false],
+  ['quoted hash', ["echo '# marker'; " + feesRun], true],
+  ['hash within a word', ['echo fee#schedule; ' + feesRun], true],
+  ['escaped hash', ['echo \\#; ' + feesRun], true],
+  ['quoted heredoc marker', ["echo '<<NOTES'; " + feesRun], true],
+  ['quoted shell keywords', ["echo 'note; if optional'; " + feesRun], true],
+  ['unquoted heredoc', ['cat<<NOTES', feesRun, 'NOTES'], false],
+  ['shell conditional', ['if false; then', feesRun, 'fi'], false],
+  ['semicolon at end of line', ['true;', feesRun], true],
+  ['pipe across lines', ['exec true |', 'cat', feesRun], true],
+])('applies shell word boundaries in a literal workflow block with a %s', async (_name, commands, runs) => {
+  const root = project({
+    ...files,
+    '.github/workflows/ci.yml': [
+      'jobs:',
+      '  fees:',
+      '    steps:',
+      '      - working-directory: packages/trading',
+      '        run: |',
+      ...commands.map((cmd) => '          ' + cmd),
+    ].join('\n'),
+  });
+  expect((await scan({ root, framework: 'vitest' })).tests.length).toBe(runs ? 1 : 0);
+});
+
+it.each([
+  ['bash', '--', true],
+  ['bash', '-l', true],
+  ['bash', '-c', true],
+  ['bash', '-cl', true],
+  ['bash', '-a fees', true],
+  ['bash', '-la fees', true],
+  ['bash', '-afees', true],
+  ['bash', '-x', false],
+  ['sh', '-l', false],
+  ['sh', '--', false],
+])('checks the %s exec option %s before choosing the runner', async (shell, option, runs) => {
+  const root = project({
+    ...files,
+    '.github/workflows/ci.yml': [
+      'jobs:',
+      '  fees:',
+      '    steps:',
+      '      - working-directory: packages/trading',
+      '        shell: ' + shell,
+      '        run: exec ' + option + ' ' + feesRun,
+    ].join('\n'),
+  });
+  expect((await scan({ root, framework: 'vitest' })).tests.length).toBe(runs ? 1 : 0);
+});

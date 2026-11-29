@@ -93,14 +93,15 @@ function* runSteps(workflow: Map<string, Block>) {
         ownCheckout = !['repository', 'ref', 'path'].some((key) => options.has(key)) && !step.get('with')?.value;
       }
       const shell = step.get('shell') ?? local.get('shell') ?? global.get('shell');
-      if (!ownCheckout || (shell && !['bash', 'sh'].includes(scalar(shell) ?? ''))) continue;
+      const interpreter = shell ? scalar(shell) : 'bash';
+      if (!ownCheckout || (interpreter !== 'bash' && interpreter !== 'sh')) continue;
       const run = step.get('run');
       if (!run) continue;
       const script = scalar(run);
       if (!script) continue;
       const directory =
         step.get('working-directory') ?? local.get('working-directory') ?? global.get('working-directory');
-      yield { script, directory: directory ? scalar(directory) : '.' };
+      yield { script, bash: interpreter === 'bash', directory: directory ? scalar(directory) : '.' };
     }
   }
 }
@@ -121,9 +122,20 @@ export interface WorkflowCommand {
 
 /** Direct shell commands can share a working directory across lines. Shell data and compound programs are opaque. */
 function directScript(script: string): string | null {
-  const joined = script.replaceAll(/\\\r?\n/g, '');
-  if (/<<|(?:^|\n)\s*(?:if|for|while|case|function)\s/.test(joined)) return null;
-  return joined.split('\n').join('; ');
+  // Match whole shell words so a quoted, escaped or mid-word hash stays part of its argument.
+  const tokens = /#[^\n]*|<<|(?:'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]|[^\s'"\\;&|<])+|&&|\|\||[^\s]|\n/g;
+  const parts: string[] = [];
+  for (const [word] of script.matchAll(tokens)) {
+    if (word.startsWith('#')) continue;
+    const startsCommand = parts.length === 0 || ['&&', '||', '|', ';'].includes(parts[parts.length - 1]);
+    if (word === '\n') {
+      if (!startsCommand) parts.push(';');
+    } else {
+      if (word === '<<' || (startsCommand && /^(?:if|for|while|case|function)$/.test(word))) return null;
+      parts.push(word.replaceAll(/\\\r?\n/g, ''));
+    }
+  }
+  return parts.join(' ');
 }
 
 /** Bind only declared string inputs with literal path words. Other expressions keep discovery uncertain. */
@@ -142,7 +154,11 @@ function callSteps(workflow: Map<string, Block>, callers: (Map<string, Block> | 
         const type = declaration.get('type');
         return type && scalar(type) === 'string' && value && /^[\w./-]+$/.test(value) ? value : expression;
       });
-    return steps.map(({ script, directory }) => ({ script: bind(script), directory: directory && bind(directory) }));
+    return steps.map(({ script, directory, bash }) => ({
+      script: bind(script),
+      directory: directory && bind(directory),
+      bash,
+    }));
   });
   return triggers.size === 1 ? bound : [...steps, ...bound];
 }
@@ -188,7 +204,7 @@ export function workflowCommands(
     }
     for (const [name, workflow] of workflows) {
       source = path.join(folder, name);
-      for (const { script, directory } of callSteps(workflow, callers.get(name) ?? [])) {
+      for (const { script, directory, bash } of callSteps(workflow, callers.get(name) ?? [])) {
         const direct = directScript(script);
         if (direct === null) continue;
         const cwd = path.resolve(root, directory ?? '.');
@@ -201,7 +217,7 @@ export function workflowCommands(
             const state = local(root, path.resolve(cwd, dir));
             return state === 'unknown' ? null : state === 'present';
           },
-          true,
+          bash ? 'bash' : 'sh',
         );
         for (const command of commands) {
           if (command.config === null && !command.unreadable) continue;

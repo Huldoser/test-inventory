@@ -350,7 +350,7 @@ it('distinguishes a local test wrapper from unrelated shell commands in workflow
     'node; echo settings; ./scripts/trading-tests.sh --config runtime.ts; node scripts/check.ts -c lint.ts',
     'vitest',
     () => true,
-    true,
+    'bash',
   );
   expect(commands).toEqual([{ config: null, root: null, unreadable: true }]);
 });
@@ -368,5 +368,5 @@ it.each([
   ['exec; vitest -c pricing.ts', ['pricing.ts']],
   ['exec >report.log; vitest -c pricing.ts', ['pricing.ts']],
 ] as const)('follows the workflow shell lifetime for %s', (command, configs) => {
-  expect(runnerCommands(command, 'vitest', undefined, true).map((run) => run.config)).toEqual(configs);
+  expect(runnerCommands(command, 'vitest', undefined, 'bash').map((run) => run.config)).toEqual(configs);
 });

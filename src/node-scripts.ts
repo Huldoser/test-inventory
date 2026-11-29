@@ -236,6 +236,22 @@ function fileFilters(program: string, args: string[]): string[] {
   return files.every((file) => !/^[-~]/.test(file) && /^(?:[A-Za-z]:\/)?[\p{L}\p{N}_./ ~-]+$/u.test(file)) ? files : [];
 }
 
+/** Bash exec accepts flags before the executable, including a replacement for its argv[0]. */
+function execWords(words: string[], shell: 'bash' | 'sh'): string[] {
+  let index = 1;
+  while (shell === 'bash' && index < words.length) {
+    const flag = words[index];
+    if (flag === '--') {
+      index++;
+      break;
+    }
+    if (/^-[cl]+$/.test(flag)) index++;
+    else if (/^-[cl]*a/.test(flag)) index += /^-[cl]*a$/.test(flag) ? 2 : 1;
+    else break;
+  }
+  return words.slice(index);
+}
+
 /**
  * The commands of a package.json script that start a runner, with the config and root each names. Only a command whose
  * program is the runner counts, so `eslint --plugin jest -c .eslintrc.json` and `npm run jest` start none.
@@ -244,7 +260,7 @@ export function runnerCommands(
   script: string,
   runner: ScriptRunner,
   canEnter: (cwd: string) => boolean | null = () => true,
-  workflow = false,
+  workflow: 'bash' | 'sh' | false = false,
 ): RunnerCommand[] {
   const { programs, config, root } = RUNNERS[runner];
   const found: RunnerCommand[] = [];
@@ -277,7 +293,7 @@ export function runnerCommands(
       }
       continue;
     }
-    const commandWords = workflow && words[0] === 'exec' ? words.slice(1) : words;
+    const commandWords = workflow && words[0] === 'exec' ? execWords(words, workflow) : words;
     if (commandWords !== words) {
       if (/^\w+=/.test(commandWords[0])) continue;
       // A pipeline runs exec in a child. A conditional exec leaves only the path that skipped it.
