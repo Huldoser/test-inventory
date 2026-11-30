@@ -178,3 +178,36 @@ it('reports unknown collection when a workflow file cannot be read', async () =>
     ['.github/workflows/ci.yml', 'config-value-unknown'],
   ]);
 });
+
+it('keeps the config from a readable workflow when a sibling cannot be read', async () => {
+  const root = project({
+    'package.json': VITEST_PACKAGE,
+    'vitest.config.ts': "export default {test:{include:['unit/**']}}",
+    'fees.config.ts': "export default {test:{include:['integration/**']}}",
+    'integration/fees.spec.ts': "import {test} from 'vitest'; test('charges fees',()=>{});",
+    '.github/workflows/fees.yml': 'jobs:\n  fees:\n    steps:\n      - run: vitest run -c fees.config.ts',
+    '.github/workflows/settlement.yml': 'jobs: {}',
+  });
+  lock(root, '.github/workflows/settlement.yml');
+  const result = await scan({ root, framework: 'vitest' });
+  expect(result.files.map((file) => file.config)).toContain('fees.config.ts');
+  expect(result.diagnostics.map((d) => [d.relativeFilePath, d.code])).toContainEqual([
+    '.github/workflows/settlement.yml',
+    'config-value-unknown',
+  ]);
+});
+
+it('reports unknown collection when the workflow directory cannot be listed', async () => {
+  const root = project({
+    'package.json': VITEST_PACKAGE,
+    'vitest.config.ts': "export default {test:{include:['unit/**']}}",
+    'integration/fees.spec.ts': "import {test} from 'vitest'; test('charges fees',()=>{});",
+    '.github/workflows/fees.yml': 'jobs: {}',
+  });
+  lock(root, '.github/workflows');
+  const result = await scan({ root, framework: 'vitest', patterns: ['integration/*.spec.ts'] });
+  expect(result.diagnostics.map((d) => [d.relativeFilePath, d.code])).toContainEqual([
+    '.github/workflows',
+    'config-value-unknown',
+  ]);
+});

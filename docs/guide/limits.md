@@ -30,7 +30,7 @@ is known. An async function, a function from an installed package and a call wit
 out. A run setting chosen by a condition, such as `retries: process.env.CI ? 2 : 0`, is `null` with source `config`;
 `retriesConfigText` and the other `ConfigText` keys keep its source. A config a package.json script passes on the
 runner's command line decides which scanned files run. Without globs, files are also discovered through those scripts
-when no config above the file runs it, or the scan can't read the one there. A direct GitHub Actions step can also select a config, using its working directory. See [workflow config discovery](/reference/output#configs) for the supported command forms.
+when no config above the file runs it, or the scan can't read the one there. A direct GitHub Actions step can also select a config, using its working directory or literal inputs passed to a local reusable workflow. See [workflow config discovery](/reference/output#configs) for the supported command forms.
 
 A glob a script passes is read as the runner reads it, with `**` at any depth. npm, pnpm and Yarn run scripts with
 `sh` on Linux and macOS, which expands an unquoted glob before the runner sees it, and there `**` matches one folder
@@ -44,7 +44,7 @@ A `config-value-unknown` error says tests may be missing. No candidates are infe
 are also unknown; use explicit globs. See [Playwright](/frameworks/playwright#configuration-and-limits) and
 [Vitest](/frameworks/vitest#configuration-and-limits).
 
-A test with `hasAssertionCall: null` may assert through a helper, wrapper or conditional path. The field describes source inside the test body and does not establish that an assertion passed at runtime.
+A test with `hasAssertionCall: null` may assert through a helper, a project-specific Chai extension or a conditional path. Calling `assert.bind()` only creates a function. The scanner leaves that call unknown. The field describes source inside the test body and does not establish that an assertion passed at runtime.
 
 Setup files are tracked for dependencies and hashes, not executed to discover arbitrary runtime effects.
 `expectCount`, `steps` and `fixtures` inspect the test function only: assertions and steps inside page objects or

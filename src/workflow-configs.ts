@@ -21,10 +21,10 @@ function fields(lines: string[]): Map<string, Block> {
       continue;
     }
     current = undefined;
-    const entry = /^([\w.-]+):(?:\s+(.*))?$/.exec(line.trim());
+    const entry = /^(["']?)([\w.-]+)\1:(?:\s+(.*))?$/.exec(line.trim());
     if (at === indent && entry) {
-      current = { value: entry.at(2) ?? '', lines: [] };
-      found.set(entry[1], current);
+      current = { value: entry.at(3) ?? '', lines: [] };
+      found.set(entry[2], current);
     }
   }
   return found;
@@ -72,9 +72,12 @@ function disabled(record: Map<string, Block>): boolean {
   return value !== undefined && /^(?:false|\$\{\{\s*false\s*\}\})\s*(?:#.*)?$/i.test(value);
 }
 
-function* runSteps(text: string) {
+function parseWorkflow(text: string) {
   const lines = text.split(/\r?\n/).filter((line) => line.trim() && !line.trimStart().startsWith('#'));
-  const workflow = fields(lines);
+  return fields(lines);
+}
+
+function* runSteps(workflow: Map<string, Block>) {
   const global = defaults(workflow);
   for (const job of mapping(workflow.get('jobs')).values()) {
     const record = mapping(job);
@@ -90,14 +93,15 @@ function* runSteps(text: string) {
         ownCheckout = !['repository', 'ref', 'path'].some((key) => options.has(key)) && !step.get('with')?.value;
       }
       const shell = step.get('shell') ?? local.get('shell') ?? global.get('shell');
-      if (!ownCheckout || (shell && !['bash', 'sh'].includes(scalar(shell) ?? ''))) continue;
+      const interpreter = shell ? scalar(shell) : 'bash';
+      if (!ownCheckout || (interpreter !== 'bash' && interpreter !== 'sh')) continue;
       const run = step.get('run');
       if (!run) continue;
       const script = scalar(run);
       if (!script) continue;
       const directory =
         step.get('working-directory') ?? local.get('working-directory') ?? global.get('working-directory');
-      yield { script, directory: directory ? scalar(directory) : '.' };
+      yield { script, bash: interpreter === 'bash', directory: directory ? scalar(directory) : '.' };
     }
   }
 }
@@ -118,9 +122,45 @@ export interface WorkflowCommand {
 
 /** Direct shell commands can share a working directory across lines. Shell data and compound programs are opaque. */
 function directScript(script: string): string | null {
-  const joined = script.replaceAll(/\\\r?\n/g, '');
-  if (/<<|(?:^|\n)\s*(?:if|for|while|case|function)\s/.test(joined)) return null;
-  return joined.split('\n').join('; ');
+  // Match whole shell words so a quoted, escaped or mid-word hash stays part of its argument.
+  const tokens = /#[^\n]*|<<|(?:'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]|[^\s'"\\;&|<])+|&&|\|\||[^\s]|\n/g;
+  const parts: string[] = [];
+  for (const [word] of script.matchAll(tokens)) {
+    if (word.startsWith('#')) continue;
+    const startsCommand = parts.length === 0 || ['&&', '||', '|', ';'].includes(parts[parts.length - 1]);
+    if (word === '\n') {
+      if (!startsCommand) parts.push(';');
+    } else {
+      if (word === '<<' || (startsCommand && /^(?:if|for|while|case|function)$/.test(word))) return null;
+      parts.push(word.replaceAll(/\\\r?\n/g, ''));
+    }
+  }
+  return parts.join(' ');
+}
+
+/** Bind only declared string inputs with literal path words. Other expressions keep discovery uncertain. */
+function callSteps(workflow: Map<string, Block>, callers: (Map<string, Block> | null)[]) {
+  const triggers = mapping(workflow.get('on'));
+  const inputs = mapping(mapping(triggers.get('workflow_call')).get('inputs'));
+  const steps = [...runSteps(workflow)];
+  if (!inputs.size || !callers.length) return steps;
+  const bound = callers.flatMap((caller) => {
+    if (!caller) return steps;
+    const bind = (text: string) =>
+      text.replace(/\$\{\{\s*inputs\.([\w-]+)\s*\}\}/g, (expression: string, key: string) => {
+        const declaration = mapping(inputs.get(key));
+        const block = caller.get(key) ?? declaration.get('default');
+        const value = block && scalar(block);
+        const type = declaration.get('type');
+        return type && scalar(type) === 'string' && value && /^[\w./-]+$/.test(value) ? value : expression;
+      });
+    return steps.map(({ script, directory, bash }) => ({
+      script: bind(script),
+      directory: directory && bind(directory),
+      bash,
+    }));
+  });
+  return triggers.size === 1 ? bound : [...steps, ...bound];
 }
 
 /** Only explicit config selections contribute a route. A plain runner call leaves normal discovery alone. */
@@ -138,9 +178,33 @@ export function workflowCommands(
       .filter((entry) => entry.isFile() && /\.ya?ml$/.test(entry.name))
       .map((entry) => entry.name)
       .sort();
+    const workflows = new Map<string, Map<string, Block>>();
+    const callers = new Map<string, (Map<string, Block> | null)[]>();
     for (const name of names) {
       source = path.join(folder, name);
-      for (const { script, directory } of runSteps(readFileSync(source, 'utf8'))) {
+      let workflow: Map<string, Block>;
+      try {
+        workflow = parseWorkflow(readFileSync(source, 'utf8'));
+      } catch (error) {
+        unreadable(source, `The workflow configs could not be checked: ${readFailure(error)}.`);
+        continue;
+      }
+      workflows.set(name, workflow);
+      for (const job of mapping(workflow.get('jobs')).values()) {
+        const record = mapping(job);
+        const uses = record.get('uses');
+        if (!uses || disabled(record)) continue;
+        const target = /^[.$]\/\.github\/workflows\/([^/@]+\.ya?ml)$/.exec(scalar(uses) ?? '');
+        if (!target) continue;
+        const calls = callers.get(target[1]) ?? [];
+        const options = record.get('with');
+        calls.push(options?.value && !options.value.startsWith('#') ? null : mapping(options));
+        callers.set(target[1], calls);
+      }
+    }
+    for (const [name, workflow] of workflows) {
+      source = path.join(folder, name);
+      for (const { script, directory, bash } of callSteps(workflow, callers.get(name) ?? [])) {
         const direct = directScript(script);
         if (direct === null) continue;
         const cwd = path.resolve(root, directory ?? '.');
@@ -153,7 +217,7 @@ export function workflowCommands(
             const state = local(root, path.resolve(cwd, dir));
             return state === 'unknown' ? null : state === 'present';
           },
-          true,
+          bash ? 'bash' : 'sh',
         );
         for (const command of commands) {
           if (command.config === null && !command.unreadable) continue;

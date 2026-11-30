@@ -1937,3 +1937,53 @@ test(class { static name = ""; }, () => {});
     expect(codes(result)).not.toContain('dynamic-title');
   });
 });
+
+it('distinguishes assertion methods from function utilities and opaque extensions', () => {
+  const inventory = scanVitest(`import { test, assert as check } from 'vitest';
+    test('binds a settlement check', () => check.bind(null, false));
+    test('reads the validator as text', () => check.toString());
+    test('uses a desk extension', () => check.forDesk(false));
+    test('checks the expected fill count', () => check.lengthOf([], 1));
+  `);
+  expect(inventory.tests.map((t) => t.hasAssertionCall)).toEqual([null, null, null, true]);
+});
+
+it('distinguishes the Node assertion namespace from its default and strict functions', () => {
+  const inventory = scanVitest(`import {test} from 'vitest';
+    import * as ledger from 'node:assert';
+    import verify from 'node:assert/strict';
+    test('tries the namespace as a function', () => ledger(false));
+    test('rejects a failed settlement', () => ledger.default(false));
+    test('rejects an invalid balance', () => ledger.strict(false));
+    test('compares filled quantities', () => ledger.strict.equal(1, 2));
+    test('compares the trade list', () => ledger.default.deepEqual([], [1]));
+    test('uses the strict comparator alias', () => verify.strict.equal(1, 2));
+    test('uses an unrecognized property', () => verify.default(false));
+  `);
+  expect(inventory.tests.map((t) => t.hasAssertionCall)).toEqual([null, true, true, true, true, true, null]);
+});
+
+it('inspects erased TypeScript wrappers and evaluated computed keys', () => {
+  const inventory = scanVitest(`import {test, assert, expect} from 'vitest';
+    test('checks a typed spread', () => (expect(1) as ReturnType<typeof expect>).toBe(2));
+    test('checks the non-null book', () => expect(1)!.toBe(2));
+    test('checks the closing fee', () => assert.equal(1, 2) as unknown);
+    test('keeps a typed price', () => 1 satisfies number);
+    test('casts the opening price', () => <number>1);
+    test('specializes the fee helper', () => priceFor<number>);
+    test('checks the lookup key', () => prices[assert.fail()]);
+    test('leaves a conditional key opaque', () => prices?.[assert.fail()]);
+    test('reads an ordinary key', () => prices[side]);
+  `);
+  expect(inventory.tests.map((t) => t.hasAssertionCall)).toEqual([
+    true,
+    true,
+    true,
+    false,
+    false,
+    false,
+    true,
+    null,
+    null,
+  ]);
+});
