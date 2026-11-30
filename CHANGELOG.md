@@ -1,5 +1,13 @@
 # test-inventory
 
+## 0.13.1
+
+### Patch Changes
+
+- [#166](https://github.com/Huldoser/test-inventory/pull/166) [`38b6af4`](https://github.com/Huldoser/test-inventory/commit/38b6af43066b34ed348c7e8b96ba277894184714) - Recognize assertion calls through Node's default and strict assertion functions, TypeScript casts and computed property keys. Keep calls to function utilities, project-specific Chai extensions and the Node module namespace unknown.
+
+- [#166](https://github.com/Huldoser/test-inventory/pull/166) [`38b6af4`](https://github.com/Huldoser/test-inventory/commit/38b6af43066b34ed348c7e8b96ba277894184714) - Discover runner configs passed as literal inputs to same-repository reusable GitHub Actions workflows, and configs selected by commands launched through shell `exec`. Workflow discovery follows shell comments, multiline command lists and Bash `exec` options.
+
 ## 0.13.0
 
 ### Minor Changes
