@@ -134,6 +134,15 @@ jobs:
           node -e "process.exit(require('./inventory.json').summary.testCount === 1 ? 0 : 1)"
           node --input-type=module -e "import { scanSource } from 'test-inventory'; import schema from 'test-inventory/schema/v1.json' with { type: 'json' }; console.log(schema.\$id, scanSource({ code: '', relativeFilePath: 'a.test.ts', framework: 'vitest' }).summary.testCount)"
           node -e "console.log(typeof require('test-inventory').scan)"
+          # Node.js 22.12 to 22.16 print a warning when a package uses one of their experimental APIs; the scan uses none.
+          mkdir test
+          printf '{"spec":"test/*.spec.js","ignore":"test/*.legacy.spec.js"}' > .mocharc.json
+          printf "it('fills a limit order', () => {});\n" > test/fills.spec.js
+          printf "it('fills a market order', () => {});\n" > test/fills.legacy.spec.js
+          npx test-inventory --framework mocha --framework-version 12.0.3 --output mocha.json 2> stderr.txt
+          cat stderr.txt
+          test ! -s stderr.txt
+          node -e "process.exit(require('./mocha.json').summary.testCount === 1 ? 0 : 1)"
 
   docs:
     name: Docs

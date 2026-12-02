@@ -65,6 +65,39 @@ describe('WebdriverIO config files', () => {
     expect(inventory.configs.map((config) => config.relativeFilePath)).toEqual(['wdio.conf.ts']);
   });
 
+  it('reads each exclude entry as a glob or as text in the URL on its own from WebdriverIO 10.2, and all alike before', async () => {
+    const files = async (manifest: Record<string, string>, frameworkVersion?: string) => {
+      const root = project({
+        'package.json': JSON.stringify({ name: 'trading-e2e', devDependencies: manifest }),
+        'wdio.conf.js': [
+          'exports.config = {',
+          "  specs: ['./test/specs/**/*.e2e.js'],",
+          "  exclude: ['./test/specs/orders/legacy-*.e2e.js', 'smoke'],",
+          "  capabilities: [{ browserName: 'chrome' }],",
+          '};',
+          '',
+        ].join('\n'),
+        'test/specs/orders/ticket.e2e.js': SPEC,
+        'test/specs/orders/legacy-ticket.e2e.js': SPEC,
+        'test/specs/smoke/login.e2e.js': SPEC,
+        'test/specs/fills/partial.e2e.js': SPEC,
+      });
+      const inventory = await scan({ root, framework: 'webdriverio', frameworkVersion });
+      return [inventory.tests.map((test) => test.relativeFilePath), inventory.diagnostics.map((item) => item.code)];
+    };
+    // Before 10.2, a text entry makes every entry text, and no file's URL holds the glob.
+    expect(await files({ '@wdio/cli': '10.1.0' })).toEqual([
+      ['test/specs/fills/partial.e2e.js', 'test/specs/orders/legacy-ticket.e2e.js', 'test/specs/orders/ticket.e2e.js'],
+      [],
+    ]);
+    const separately = ['test/specs/fills/partial.e2e.js', 'test/specs/orders/ticket.e2e.js'];
+    expect(await files({ '@wdio/cli': '10.2.0' })).toEqual([separately, []]);
+    expect(await files({}, '10.2.0')).toEqual([separately, []]);
+    // The newest rules apply when the version is unknown or only a range gives it.
+    expect(await files({})).toEqual([separately, ['unknown-framework-version']]);
+    expect(await files({ '@wdio/cli': '^10.0.0' })).toEqual([separately, ['approximate-framework-version']]);
+  });
+
   it("reads Jasmine's specs with jasmineOpts' timeout when the config's framework is jasmine", async () => {
     const root = project({
       'package.json': WDIO_PACKAGE,
