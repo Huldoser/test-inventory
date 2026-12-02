@@ -2,7 +2,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { Minimatch } from 'minimatch';
+import { minimatch } from 'minimatch';
 import picomatch from 'picomatch';
 import { globSync } from 'tinyglobby';
 import {
@@ -923,12 +923,10 @@ export class ConfigRuns {
     if (recursiveSetting?.kind === 'unknown') return this.unknownProject(config, recursiveSetting, 'recursive');
     const recursive = recursiveSetting?.kind === 'value' && recursiveSetting.value === true;
     const extensions = lists.extension.map((ext) => ext.replace(/^\./, ''));
-    // Mocha leaves out each file that minimatch matches with these options, which tell upper from lower case, read a
-    // leading `!` as not and a leading `#` as a comment.
-    const ignores = [...lists.ignore, ...lists.exclude].map(
-      (pattern) => new Minimatch(pattern, { windowsPathsNoEscape: true }),
-    );
-    const included = (file: string) => !ignores.some((ignore) => ignore.match(file));
+    // Mocha's own call: it tells upper from lower case, reads a leading `!` as not and a leading `#` as a comment.
+    const ignores = [...lists.ignore, ...lists.exclude];
+    const included = (file: string) =>
+      !ignores.some((pattern) => minimatch(file, pattern, { windowsPathsNoEscape: true }));
     const specs = lists.spec.map((spec) => mochaSpec(folder, spec, extensions, recursive, included));
     const loaded = new Set<string>();
     for (const entry of lists.file) {
@@ -2262,8 +2260,7 @@ function mochaSpec(
     // Mocha's glob library expands braces but counts only wildcards and extglobs as magic.
     const magic = picomatch.scan(written.replace(/\[[^[\]\\]\]|[{}]/g, '_'), { nonegate: true }).isGlob;
     const pattern = magic ? written : written + '+(' + extensions.map((ext) => '.' + ext).join('|') + ')';
-    const glob = new Minimatch(pattern, SPEC_GLOB);
-    return (file) => glob.match(posix(path.relative(folder, file))) && included(lookupName(file));
+    return (file) => minimatch(posix(path.relative(folder, file)), pattern, SPEC_GLOB) && included(lookupName(file));
   }
   return (file) => {
     if (!isInside(target, file) || path.basename(file).startsWith('.')) return false;
