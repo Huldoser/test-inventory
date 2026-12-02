@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { scan, type Inventory } from '../src/index.ts';
 import { project } from './project.ts';
@@ -31,6 +32,20 @@ describe('Bun files and configs', () => {
       'src/quotes_test.tsx',
       'src/spread.test.ts',
       'test/legacy/old.test.js',
+    ]);
+  });
+
+  it('matches concurrentTestGlob against the whole path, also in a project inside a dot folder', async () => {
+    const root = project({
+      '.worktrees/quote-gateway/package.json': MANIFEST,
+      '.worktrees/quote-gateway/bunfig.toml': '[test]\nconcurrentTestGlob = "**/*.spec.*"\n',
+      '.worktrees/quote-gateway/src/book.spec.mjs': SPEC,
+      '.worktrees/quote-gateway/src/spread.test.ts': SPEC,
+    });
+    const inventory = await scan({ root: path.join(root, '.worktrees/quote-gateway'), framework: 'bun' });
+    expect(inventory.tests.map((test) => [test.relativeFilePath, test.isParallel])).toEqual([
+      ['src/book.spec.mjs', true],
+      ['src/spread.test.ts', false],
     ]);
   });
 

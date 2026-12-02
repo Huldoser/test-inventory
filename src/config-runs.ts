@@ -1183,7 +1183,8 @@ export class ConfigRuns {
       `The config's test.${wrong} is not a string or a list of strings, so Bun refuses the config and runs no test.`;
     const testRoot = path.resolve(folder, roots[0] ?? '.');
     const isIgnored = picomatch(ignored ?? []);
-    const isConcurrent = picomatch(concurrent ?? []);
+    // Bun's wildcards match folders that start with a dot, as in the path of a project inside `~/.worktrees`.
+    const isConcurrent = picomatch(concurrent ?? [], { dot: true });
     const about = (parallel: boolean): ProjectAbout => ({
       name: '',
       testDir: testRoot,
