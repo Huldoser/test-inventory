@@ -2430,6 +2430,26 @@ export default defineConfig({ testDir: './tests', globalSetup: undefined, projec
       );
       expect(inventory.tests[0].dependencies).toContain('e2e/(auth)/login.setup.ts');
     });
+
+    it('finds the files of a setup project in a folder that starts with a dot', async () => {
+      const inventory = await scanProject(
+        project({
+          'package.json': PLAYWRIGHT_PACKAGE,
+          'playwright.config.ts': `export default {
+  projects: [
+    { name: 'setup', testDir: './e2e', testMatch: /.*\\.setup\\.ts/ },
+    { name: 'chromium', testDir: './tests', dependencies: ['setup'] },
+  ],
+};
+`,
+          'e2e/.auth/login.setup.ts':
+            "import { test as setup } from '@playwright/test';\nsetup('signs in', async ({ page }) => {\n  await page.goto('/login');\n});\n",
+          'tests/orders.spec.ts':
+            "import { test } from '@playwright/test';\ntest('opens the order ticket', async ({ page }) => {\n  await page.goto('/trade/AAPL');\n});\n",
+        }),
+      );
+      expect(inventory.tests[0].dependencies).toContain('e2e/.auth/login.setup.ts');
+    });
   });
 
   describe('snapshots', () => {
