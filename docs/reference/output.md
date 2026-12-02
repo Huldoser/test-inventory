@@ -575,8 +575,9 @@ folders, less those `exclude` leaves out. A capability's own `wdio:specs`, or be
 replace the config's for that capability, and its `wdio:exclude`, or before 10 its `exclude`, adds to the config's, read
 inside its `alwaysMatch` when it has one; a file runs when a capability runs it. As in WebdriverIO, a glob without a
 `/` matches a file's name at any depth, though `./` counts as one, a glob that starts with `!` matches nothing, and a
-`\` is read as `/`; when every `exclude`
-entry holds a `/`, `\` or `*`, they are globs too, and otherwise each leaves out every file whose path contains it.
+`\` is read as `/`. An `exclude` entry that holds a `/`, `\` or `*` is a glob too, and any other leaves out every
+file whose `file://` URL contains it. Before WebdriverIO 10.2, the entries are globs only when every one holds such a
+character, and otherwise each of them is read as text.
 `suites` run only with `--suite`, so they are not read. Scanned with globs, every file they match counts as run, less
 the excludes, as files given with `--spec` replace `specs`. A file that two capabilities run, or that a group of files
 and another entry both name, runs in two workers, but is listed once. The config's `framework`, Mocha by default, or
