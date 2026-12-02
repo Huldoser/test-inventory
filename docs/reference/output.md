@@ -151,7 +151,7 @@ arbitrary callbacks and installed helpers can contain additional waits.
 - Fixtures requested by the test, hooks, conditions and options, including transitive fixtures, automatic fixtures
   and overrides of Playwright's built-in fixtures.
 - Other top-level code in the file; the config and its base configs; setup, global setup and teardown files; and
-  Playwright setup projects listed in the running projects' dependencies.
+  Playwright setup projects listed in the running projects' dependencies, with their files in dot folders.
 - Jasmine helpers, Cypress support files, Bun preload files and Node script preloads.
 - Snapshot files and screenshots found at the runners' supported default locations.
 - Functions, classes, constants and modules reached through those inputs, followed through imports and re-exports,
@@ -539,7 +539,8 @@ script that runs plain `mocha` can therefore still collect files directly under 
 <!-- #region files-jasmine -->
 
 For Jasmine: the files under `spec_dir` that a
-`spec_files` glob matches, without those a glob starting with `!` matches. Without a config it runs no file; scanned
+`spec_files` glob matches, without those a glob starting with `!` matches, where a wildcard also matches a name that
+starts with a dot. Without a config it runs no file; scanned
 with globs, every file they match counts as run, as files given to Jasmine replace `spec_files`. `JASMINE_CONFIG_PATH`
 and `--config` are not read.
 
@@ -609,7 +610,7 @@ root`, the root by default, whose name without its extension ends with `.test`, 
 extension `js`, `jsx`, `ts`, `tsx`, `mjs`, `cjs`, `mts` or `cts`, in any case, outside dot folders and `node_modules`,
 and from Bun 1.3.11, read for all of 1.3, outside the folders and files a `pathIgnorePatterns` glob matches, from the
 root. From Bun 1.3, `[test] retry` applies to every test. The tests of the files a `concurrentTestGlob` glob matches,
-against the file's whole path, run at once. A
+against the file's whole path, where a wildcard also matches a folder that starts with a dot, run at once. A
 `pathIgnorePatterns` or `concurrentTestGlob` that isn't a string or a list of strings is reported, as Bun refuses the
 config. Scanned with globs, every file they match counts as run, as for the files given to `bun test`.
 

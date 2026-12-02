@@ -36,6 +36,22 @@ describe('Jasmine config files', () => {
     ]);
   });
 
+  it('leaves out files in dot folders that a glob starting with ! matches', async () => {
+    const root = project({
+      'package.json': JASMINE_PACKAGE,
+      'spec/support/jasmine.json': JSON.stringify({
+        spec_dir: 'spec',
+        spec_files: ['**/*[sS]pec.?(m)js', '.generated/**/*[sS]pec.?(m)js', '!**/*.pending.spec.js'],
+      }),
+      'spec/exposure.spec.js': SPEC,
+      'spec/margin-call.pending.spec.js': SPEC,
+      'spec/.generated/quotes-api.spec.js': SPEC,
+      'spec/.generated/fills-api.pending.spec.js': SPEC,
+    });
+    const inventory = await scan({ root, framework: 'jasmine' });
+    expect(files(inventory)).toEqual(['spec/.generated/quotes-api.spec.js', 'spec/exposure.spec.js']);
+  });
+
   it('reads jasmine.mjs from Jasmine 5, before the json, and jasmine.js after it', async () => {
     const root = project({
       'spec/support/jasmine.mjs': "export default { spec_dir: 'spec', spec_files: ['unit/**/*.spec.js'] };\n",

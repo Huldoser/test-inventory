@@ -281,9 +281,12 @@ export async function scan(options: ScanOptions): Promise<Inventory> {
       names.push(...project.about.dependencies);
     }
   }
-  // Searched from the folder itself, as a folder named like `(auth)` would be read as a glob in a pattern.
+  // Searched from the folder itself, as a folder named like `(auth)` would be read as a glob in a pattern. Playwright
+  // looks in folders that start with a dot too, as in `e2e/.auth/`.
   const setupFiles = await Promise.all(
-    [...setupDirs].map((folder) => glob(SCRIPT_FILES, { cwd: folder, absolute: true, ignore: ['**/node_modules/**'] })),
+    [...setupDirs].map((folder) =>
+      glob(SCRIPT_FILES, { cwd: folder, absolute: true, dot: true, ignore: ['**/node_modules/**', '**/.git/**'] }),
+    ),
   );
   const candidates = setupFiles.flat().map((file) => path.resolve(file));
   const configDependencies = new ConfigDependencies(framework, runs, readerFor, candidates, root);

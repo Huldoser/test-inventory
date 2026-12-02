@@ -1,10 +1,10 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, it } from 'vitest';
 import type { Inventory } from '../src/index.ts';
 import { fixtures } from './examples.ts';
+import { temporaryFolder } from './project.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const example = path.join(root, 'docs/public/examples/scan-skips.mjs');
@@ -55,7 +55,7 @@ it('type checks the downloadable example against the published library declarati
 }, 20_000);
 
 it('keeps the no-files diagnostic when the supplied project has no matching tests', () => {
-  const project = mkdtempSync(path.join(tmpdir(), 'test-inventory-docs-workflow-'));
+  const project = temporaryFolder('test-inventory-docs-workflow-');
   try {
     writeFileSync(
       path.join(project, 'orders.spec.ts'),
@@ -72,7 +72,7 @@ it('keeps the no-files diagnostic when the supplied project has no matching test
 });
 
 it('exits unsuccessfully with diagnostics when imports leave the scan incomplete', () => {
-  const project = mkdtempSync(path.join(tmpdir(), 'test-inventory-docs-incomplete-'));
+  const project = temporaryFolder('test-inventory-docs-incomplete-');
   try {
     mkdirSync(path.join(project, 'tests'));
     writeFileSync(

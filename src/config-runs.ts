@@ -996,7 +996,8 @@ export class ConfigRuns {
 
   /**
    * The files Jasmine runs: those under `spec_dir`, from the root, that a `spec_files` glob matches, less those a glob
-   * starting with `!` matches. With globs, every file they match, as files given to Jasmine replace `spec_files`.
+   * starting with `!` matches, dot files included. With globs, every file they match, as files given to Jasmine replace
+   * `spec_files`.
    */
   private jasmineProject(config: ConfigFile): Project {
     const folder = this.configs.root;
@@ -1008,9 +1009,10 @@ export class ConfigRuns {
     const found = filesSetting === null || isUnset(filesSetting) ? [] : patterns(filesSetting, false);
     if (!Array.isArray(found)) return this.unknownProject(config, found, 'spec_files');
     const globs = (found as string[]).map((glob) => ({ exclude: glob.startsWith('!'), glob: glob.replace(/^!/, '') }));
+    // Jasmine gives the `!` globs to glob as `ignore`, which matches names that start with a dot too.
     const matcher = (exclude: boolean) => {
       const list = globs.filter((item) => item.exclude === exclude).map((item) => posix(path.join(specDir, item.glob)));
-      return list.length > 0 ? picomatch(list) : () => false;
+      return list.length > 0 ? picomatch(list, { dot: exclude }) : () => false;
     };
     const [included, excluded] = [matcher(false), matcher(true)];
     const about: ProjectAbout = {
@@ -1183,7 +1185,8 @@ export class ConfigRuns {
       `The config's test.${wrong} is not a string or a list of strings, so Bun refuses the config and runs no test.`;
     const testRoot = path.resolve(folder, roots[0] ?? '.');
     const isIgnored = picomatch(ignored ?? []);
-    const isConcurrent = picomatch(concurrent ?? []);
+    // Bun's wildcards match folders that start with a dot, as in the path of a project inside `~/.worktrees`.
+    const isConcurrent = picomatch(concurrent ?? [], { dot: true });
     const about = (parallel: boolean): ProjectAbout => ({
       name: '',
       testDir: testRoot,
