@@ -11,3 +11,6 @@ docs/.vitepress/dist/
 .npmrc
 *.pem
 *.key
+
+# OS and editor
+.DS_Store
