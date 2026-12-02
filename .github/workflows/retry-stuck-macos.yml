@@ -1,0 +1,42 @@
+name: Retry stuck macOS jobs
+
+# GitHub sometimes gives a macOS job a runner that never comes online: the job runs no step and is cancelled when its
+# timeout ends, which fails the run. When every job that didn't pass is one of those, this re-runs the failed jobs, at
+# most twice. It checks out no code and only reads the run's job list, so runs from forks are safe to handle.
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [CI]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # to re-run the failed jobs
+    steps:
+      - name: Re-run the failed jobs if no runner took them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          # The job that sums up the others fails with them; a continue-on-error job doesn't fail the run.
+          IGNORED: '["ci", "Scan public projects"]'
+        run: |
+          jobs="repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100"
+          gh api --paginate "$jobs" |
+            jq -r --argjson ignored "$IGNORED" '.jobs[]
+              | select(.conclusion != "success" and .conclusion != "skipped")
+              | select(.name as $name | $ignored | index($name) | not)
+              | "\(if .conclusion == "cancelled" and (.runner_name // "") == "" and (.steps | length) == 0
+                   then "stuck" else "failed" end)\t\(.name)"' > not-passed.txt
+          cat not-passed.txt
+          if [ ! -s not-passed.txt ] || grep -q '^failed' not-passed.txt; then
+            echo "Nothing to retry: no job is stuck, or a job failed on its own."
+            exit 0
+          fi
+          while IFS=$'\t' read -r _ job; do echo "::notice::No runner took $job"; done < not-passed.txt
+          gh run rerun "$RUN_ID" --failed --repo "$GITHUB_REPOSITORY"
