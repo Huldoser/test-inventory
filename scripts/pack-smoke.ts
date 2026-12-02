@@ -28,10 +28,14 @@ function expectedFiles(): string[] {
 }
 
 try {
-  const [{ filename, files }] = JSON.parse(run('npm', ['pack', '--json', '--pack-destination', work], root)) as {
+  interface Packed {
     filename: string;
     files: { path: string }[];
-  }[];
+  }
+  // npm 10 prints an array of packed packages; npm 12 prints an object keyed by package name.
+  const packed = JSON.parse(run('npm', ['pack', '--json', '--pack-destination', work], root)) as
+    Packed[] | Record<string, Packed>;
+  const { filename, files } = (Array.isArray(packed) ? packed : Object.values(packed))[0];
   assert.deepEqual(files.map((file) => file.path).sort(), expectedFiles());
   const app = path.join(work, 'app');
   mkdirSync(path.join(app, 'tests'), { recursive: true });
