@@ -17,7 +17,7 @@ jobs:
   test:
     name: Test (Node ${{ matrix.node }}, ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    # A macOS job takes a few minutes; a short limit ends one whose runner never came online sooner.
+    # A macOS job takes a few minutes, so one that hangs there ends sooner.
     timeout-minutes: ${{ startsWith(matrix.os, 'macos') && 10 || 20 }}
     strategy:
       fail-fast: false
