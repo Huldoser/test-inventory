@@ -516,8 +516,9 @@ globs retain declarations with empty `projects` and a `file-not-run` diagnostic.
 For Mocha:
 from the root, each `spec` entry as a glob, a file, a file named without its extension, or a folder, whose files with
 one of the `extension`s, `js`, `cjs` and `mjs` by default, are taken, those in folders below too with `recursive`,
-without those its `ignore` or `exclude` entries match, telling upper from lower case on every system as Mocha does.
-Mocha applies ignores to each spec's lookup result before
+without those its `ignore` or `exclude` entries match. Globs tell upper from lower case on every system: `ignore` and
+`exclude` as Mocha does, and `spec` as Mocha 10 does everywhere and Mocha 11 and later do on Linux (on macOS and
+Windows, these ignore case in a `spec` glob). Mocha applies ignores to each spec's lookup result before
 resolving the path. A literal `./test/orders.js` keeps that prefix, while listing the directory `./test` returns
 `test/orders.js`. Mocha loads `file` entries before the specs, including extensionless modules and directory indexes.
 Ignores apply only to specs. An extension may have several parts, as `spec.js`. An extensionless spec can also match repeated suffixes, such as `orders.js.cjs`. Comma-separated extension and preload settings select every listed value. The

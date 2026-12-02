@@ -2,6 +2,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { Minimatch } from 'minimatch';
 import picomatch from 'picomatch';
 import { globSync } from 'tinyglobby';
 import {
@@ -922,15 +923,12 @@ export class ConfigRuns {
     if (recursiveSetting?.kind === 'unknown') return this.unknownProject(config, recursiveSetting, 'recursive');
     const recursive = recursiveSetting?.kind === 'value' && recursiveSetting.value === true;
     const extensions = lists.extension.map((ext) => ext.replace(/^\./, ''));
-    const ignores = [...lists.ignore, ...lists.exclude]
-      .filter((pattern) => !pattern.startsWith('#'))
-      .map((pattern) => {
-        const glob = posix(pattern).replace(/^!+/, '');
-        const negate = (pattern.length - glob.length) % 2 === 1;
-        const matches = matcherWithCase(glob);
-        return (file: string) => matches(file) !== negate;
-      });
-    const included = (file: string) => !ignores.some((match) => match(file));
+    // Mocha leaves out each file that minimatch matches with these options, which tell upper from lower case, read a
+    // leading `!` as not and a leading `#` as a comment.
+    const ignores = [...lists.ignore, ...lists.exclude].map(
+      (pattern) => new Minimatch(pattern, { windowsPathsNoEscape: true }),
+    );
+    const included = (file: string) => !ignores.some((ignore) => ignore.match(file));
     const specs = lists.spec.map((spec) => mochaSpec(folder, spec, extensions, recursive, included));
     const loaded = new Set<string>();
     for (const entry of lists.file) {
@@ -2230,7 +2228,18 @@ function writtenRoot(settings: Setting): string | null | { setting: Unknown; key
   return null;
 }
 
-/** A config's settings without `test.projects`, as an inline project inherits them; both are known objects. */
+/**
+ * The options Mocha's glob library matches a spec glob with. Before Mocha 11 it tells upper from lower case on every
+ * system; from 11 it does so on Linux and ignores case on macOS and Windows. The scan tells them apart everywhere, so
+ * that a project gets the same files on every system.
+ */
+const SPEC_GLOB = {
+  windowsPathsNoEscape: true,
+  nonegate: true,
+  nocomment: true,
+  optimizationLevel: 2,
+} as const;
+
 /**
  * Mocha looks for the literal file or folder first, then expands a glob or tries the configured extensions. A
  * folder selects files with those extensions, skipping hidden filenames and descending only with `recursive`.
@@ -2253,7 +2262,8 @@ function mochaSpec(
     // Mocha's glob library expands braces but counts only wildcards and extglobs as magic.
     const magic = picomatch.scan(written.replace(/\[[^[\]\\]\]|[{}]/g, '_'), { nonegate: true }).isGlob;
     const pattern = magic ? written : written + '+(' + extensions.map((ext) => '.' + ext).join('|') + ')';
-    return (file) => path.posix.matchesGlob(posix(path.relative(folder, file)), pattern) && included(lookupName(file));
+    const glob = new Minimatch(pattern, SPEC_GLOB);
+    return (file) => glob.match(posix(path.relative(folder, file))) && included(lookupName(file));
   }
   return (file) => {
     if (!isInside(target, file) || path.basename(file).startsWith('.')) return false;
@@ -2263,35 +2273,7 @@ function mochaSpec(
   };
 }
 
-/** A letter with an upper and a lower case, below U+1900, where each has a private-use character of its own. */
-function hasCase(char: string): boolean {
-  return char < '\u1900' && char.toLowerCase() !== char.toUpperCase();
-}
-
-/**
- * Mocha matches `ignore` with minimatch, which tells upper from lower case on every system. Node's `matchesGlob` is
- * minimatch too, but on macOS and Windows it ignores case in the parts of a glob that have a wildcard. So each letter of
- * the file and the glob becomes a private-use character, in the same order, which has no case. Where minimatch reads a
- * letter as more than itself, in a POSIX class such as `[[:alpha:]]`, a sequence such as `{a..e}` or a range between a
- * letter and another character, the glob is matched as written.
- */
-function matcherWithCase(glob: string): (file: string) => boolean {
-  const ranges = [...glob.matchAll(/\[[!^]?\]?[^\]]*\]/g)].flatMap(([group]) => [
-    ...group.slice(1).matchAll(/([^])-([^\]])/g),
-  ]);
-  const mixed = ranges.some(([, from, to]) => {
-    const cased = Array.from({ length: to.charCodeAt(0) - from.charCodeAt(0) + 1 }, (_, index) =>
-      hasCase(String.fromCharCode(from.charCodeAt(0) + index)),
-    );
-    return cased.includes(true) && cased.includes(false);
-  });
-  if (mixed || /\[:|\{[A-Za-z]\.\.[A-Za-z]/.test(glob)) return (file) => path.posix.matchesGlob(file, glob);
-  const caseless = (text: string) =>
-    text.replace(/[^]/g, (char) => (hasCase(char) ? String.fromCharCode(0xe000 + char.charCodeAt(0)) : char));
-  const pattern = caseless(glob);
-  return (file) => path.posix.matchesGlob(caseless(file), pattern);
-}
-
+/** A config's settings without `test.projects`, as an inline project inherits them; both are known objects. */
 function withoutProjects(settings: Setting): Setting {
   const root = settings as ObjectSetting;
   const test = root.keys.get('test') as ObjectSetting;

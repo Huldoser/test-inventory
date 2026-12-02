@@ -553,7 +553,8 @@ describe('Mocha glob expansion before file collection', () => {
   });
 
   // Mocha 12.0.3 on macOS ignores none of the files with `test/*.LEGACY.js` and keeps `test/Orders.spec.js` with
-  // `test/[a-z]*.js`: its ignore tells upper from lower case on every system, even where the file system doesn't.
+  // `test/[a-z]*.js`, `test/[[:lower:]]*.js` and `test/{a..p}*.js`: its ignore tells upper from lower case on every
+  // system, even where the file system doesn't.
   it.each([
     [
       'test/*.LEGACY.js',
@@ -564,6 +565,12 @@ describe('Mocha glob expansion before file collection', () => {
     ['test/[0-B]*.js', ['test/Orders.spec.js', 'test/fills.legacy.js', 'test/quotes.spec.js']],
     ['test/[[:digit:]]*.js', ['test/Orders.spec.js', 'test/fills.legacy.js', 'test/quotes.spec.js']],
     ['test/{p..r}*.js', ['test/24h-volume.spec.js', 'test/Orders.spec.js', 'test/fills.legacy.js']],
+    ['test/[[:alpha:]]*.js', ['test/24h-volume.spec.js']],
+    ['test/[[:lower:]]*.js', ['test/24h-volume.spec.js', 'test/Orders.spec.js']],
+    ['test/[[:upper:]]*.js', ['test/24h-volume.spec.js', 'test/fills.legacy.js', 'test/quotes.spec.js']],
+    ['test/{a..p}*.js', ['test/24h-volume.spec.js', 'test/Orders.spec.js', 'test/quotes.spec.js']],
+    ['test/[0-o]*.js', ['test/quotes.spec.js']],
+    ['test/[P-z]*.js', ['test/24h-volume.spec.js', 'test/Orders.spec.js']],
   ] as const)(
     'matches the Mocha ignore expression %s in the case of each letter on every system',
     async (ignore, expected) => {
@@ -578,6 +585,19 @@ describe('Mocha glob expansion before file collection', () => {
         ]),
       });
       await expectFiles(root, [...expected]);
+    },
+  );
+
+  // Mocha 10.8.2 runs only `test/fills.spec.js` on every system, as Mocha 11 and later do on Linux; on macOS and
+  // Windows, their glob library ignores case and runs `test/Orders.spec.js` too.
+  it.each(['test/[a-z]*.js', 'test/{f,o}*.js', 'test/*RDERS.spec.js'])(
+    'matches the Mocha spec glob %s in the case of each letter on every system',
+    async (spec) => {
+      const root = project({
+        'package.json': manifest('mocha', '12.0.3', `mocha 'test/fills.spec.js' '${spec}'`),
+        ...testSources(['test/Orders.spec.js', 'test/fills.spec.js']),
+      });
+      await expectFiles(root, ['test/fills.spec.js']);
     },
   );
 });
