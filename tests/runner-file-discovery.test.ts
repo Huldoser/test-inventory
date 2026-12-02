@@ -551,6 +551,35 @@ describe('Mocha glob expansion before file collection', () => {
     });
     await expectFiles(root, ['test/quotes.js']);
   });
+
+  // Mocha 12.0.3 on macOS ignores none of the files with `test/*.LEGACY.js` and keeps `test/Orders.spec.js` with
+  // `test/[a-z]*.js`: its ignore tells upper from lower case on every system, even where the file system doesn't.
+  it.each([
+    [
+      'test/*.LEGACY.js',
+      ['test/24h-volume.spec.js', 'test/Orders.spec.js', 'test/fills.legacy.js', 'test/quotes.spec.js'],
+    ],
+    ['test/[a-z]*.js', ['test/24h-volume.spec.js', 'test/Orders.spec.js']],
+    ['test/[0-9A-Z]*.js', ['test/fills.legacy.js', 'test/quotes.spec.js']],
+    ['test/[0-B]*.js', ['test/Orders.spec.js', 'test/fills.legacy.js', 'test/quotes.spec.js']],
+    ['test/[[:digit:]]*.js', ['test/Orders.spec.js', 'test/fills.legacy.js', 'test/quotes.spec.js']],
+    ['test/{p..r}*.js', ['test/24h-volume.spec.js', 'test/Orders.spec.js', 'test/fills.legacy.js']],
+  ] as const)(
+    'matches the Mocha ignore expression %s in the case of each letter on every system',
+    async (ignore, expected) => {
+      const root = project({
+        'package.json': manifest('mocha', '12.0.3', "mocha 'test/*.js'"),
+        '.mocharc.json': JSON.stringify({ ignore }),
+        ...testSources([
+          'test/24h-volume.spec.js',
+          'test/Orders.spec.js',
+          'test/fills.legacy.js',
+          'test/quotes.spec.js',
+        ]),
+      });
+      await expectFiles(root, [...expected]);
+    },
+  );
 });
 
 it('reports an unknown script working directory when a package leaves the scanned project', async () => {

@@ -927,7 +927,8 @@ export class ConfigRuns {
       .map((pattern) => {
         const glob = posix(pattern).replace(/^!+/, '');
         const negate = (pattern.length - glob.length) % 2 === 1;
-        return (file: string) => path.posix.matchesGlob(file, glob) !== negate;
+        const matches = matcherWithCase(glob);
+        return (file: string) => matches(file) !== negate;
       });
     const included = (file: string) => !ignores.some((match) => match(file));
     const specs = lists.spec.map((spec) => mochaSpec(folder, spec, extensions, recursive, included));
@@ -2255,6 +2256,35 @@ function mochaSpec(
     // An extension may have several parts, as `spec.js`.
     return extensions.some((extension) => file.endsWith(`.${extension}`)) && included(lookupName(file));
   };
+}
+
+/** A letter with an upper and a lower case, below U+1900, where each has a private-use character of its own. */
+function hasCase(char: string): boolean {
+  return char < '\u1900' && char.toLowerCase() !== char.toUpperCase();
+}
+
+/**
+ * Mocha matches `ignore` with minimatch, which tells upper from lower case on every system. Node's `matchesGlob` is
+ * minimatch too, but on macOS and Windows it ignores case in the parts of a glob that have a wildcard. So each letter of
+ * the file and the glob becomes a private-use character, in the same order, which has no case. Where minimatch reads a
+ * letter as more than itself, in a POSIX class such as `[[:alpha:]]`, a sequence such as `{a..e}` or a range between a
+ * letter and another character, the glob is matched as written.
+ */
+function matcherWithCase(glob: string): (file: string) => boolean {
+  const ranges = [...glob.matchAll(/\[[!^]?\]?[^\]]*\]/g)].flatMap(([group]) => [
+    ...group.slice(1).matchAll(/([^])-([^\]])/g),
+  ]);
+  const mixed = ranges.some(([, from, to]) => {
+    const cased = Array.from({ length: to.charCodeAt(0) - from.charCodeAt(0) + 1 }, (_, index) =>
+      hasCase(String.fromCharCode(from.charCodeAt(0) + index)),
+    );
+    return cased.includes(true) && cased.includes(false);
+  });
+  if (mixed || /\[:|\{[A-Za-z]\.\.[A-Za-z]/.test(glob)) return (file) => path.posix.matchesGlob(file, glob);
+  const caseless = (text: string) =>
+    text.replace(/[^]/g, (char) => (hasCase(char) ? String.fromCharCode(0xe000 + char.charCodeAt(0)) : char));
+  const pattern = caseless(glob);
+  return (file) => path.posix.matchesGlob(caseless(file), pattern);
 }
 
 function withoutProjects(settings: Setting): Setting {
