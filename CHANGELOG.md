@@ -1,5 +1,38 @@
 # test-inventory
 
+## 0.13.2
+
+### Patch Changes
+
+- [#171](https://github.com/Huldoser/test-inventory/pull/171) [`64c12cc`](https://github.com/Huldoser/test-inventory/commit/64c12cc66f78c0671ff40fb9eba88828d68ed8c1) - Bun's `concurrentTestGlob` now marks tests as parallel in a project whose path has a folder that starts with a dot, such
+  as `~/.worktrees/app`. Bun matches the glob against the file's whole path, and its wildcards match such folders; the
+  scan didn't match them, so the tests of those files had `isParallel: false`.
+
+- [#171](https://github.com/Huldoser/test-inventory/pull/171) [`64c12cc`](https://github.com/Huldoser/test-inventory/commit/64c12cc66f78c0671ff40fb9eba88828d68ed8c1) - A Jasmine `spec_files` glob that starts with `!` now leaves out files in folders that start with a dot, as Jasmine
+  does. A config that lists `.generated/**/*.spec.js` and `!**/*.pending.spec.js` no longer lists
+  `.generated/fills.pending.spec.js` as run.
+
+- [#172](https://github.com/Huldoser/test-inventory/pull/172) [`f49822b`](https://github.com/Huldoser/test-inventory/commit/f49822b335a1dc44fcdeeb293cd84e5bba56fae0) - Mocha `ignore` and `exclude` globs now tell upper from lower case on macOS and Windows too, as Mocha does, also in a
+  POSIX class such as `[[:lower:]]`, a letter sequence such as `{a..p}` and a range such as `[0-o]`. An ignore of
+  `test/*.LEGACY.js` no longer leaves out `test/fills.legacy.js` there, so its tests are listed as run, as on Linux.
+
+- [#172](https://github.com/Huldoser/test-inventory/pull/172) [`f49822b`](https://github.com/Huldoser/test-inventory/commit/f49822b335a1dc44fcdeeb293cd84e5bba56fae0) - Mocha `spec` globs now tell upper from lower case on macOS and Windows too, as Mocha 10 does on every system and Mocha
+  11 and later do on Linux, so a project lists the same files on every system. A spec of `test/[a-z]*.js` no longer
+  lists `test/Orders.spec.js` as run there.
+
+- [#172](https://github.com/Huldoser/test-inventory/pull/172) [`f49822b`](https://github.com/Huldoser/test-inventory/commit/f49822b335a1dc44fcdeeb293cd84e5bba56fae0) - On Node.js 22.12 to 22.16, a scan of a Mocha project no longer prints `ExperimentalWarning: glob is an experimental
+feature` on standard error.
+
+- [#171](https://github.com/Huldoser/test-inventory/pull/171) [`64c12cc`](https://github.com/Huldoser/test-inventory/commit/64c12cc66f78c0671ff40fb9eba88828d68ed8c1) - The `dependencyHash` of a Playwright test now covers the files of its setup projects that are in a folder that starts
+  with a dot, such as `e2e/.auth/login.setup.ts`. Playwright runs them, but the scan didn't look in those folders.
+
+- [#168](https://github.com/Huldoser/test-inventory/pull/168) [`c6cda21`](https://github.com/Huldoser/test-inventory/commit/c6cda218b6f8c9339bb6bbefcf5ebb93154ddc74) - Update oxc-parser to 0.161.0 to pick up JavaScript and TypeScript parsing fixes.
+
+- [#172](https://github.com/Huldoser/test-inventory/pull/172) [`f49822b`](https://github.com/Huldoser/test-inventory/commit/f49822b335a1dc44fcdeeb293cd84e5bba56fae0) - WebdriverIO 10.2 reads each `exclude` entry on its own, and so does the scan now, for 10.2 and when the version is
+  unknown: an entry with a `/`, `\` or `*` is a glob, and any other leaves out the files whose URL contains it. A config
+  with `exclude: ['./test/specs/orders/legacy-*.e2e.js', 'smoke']` now leaves out the legacy order specs too. Before
+  10.2, a config that mixes the two kinds still reads every entry as text, as WebdriverIO did.
+
 ## 0.13.1
 
 ### Patch Changes
