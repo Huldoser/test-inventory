@@ -2,7 +2,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { minimatch } from 'minimatch';
+import { braceExpand, escape as escapeGlob, minimatch } from 'minimatch';
 import picomatch from 'picomatch';
 import { globSync } from 'tinyglobby';
 import {
@@ -927,7 +927,8 @@ export class ConfigRuns {
     const ignores = [...lists.ignore, ...lists.exclude];
     const included = (file: string) =>
       !ignores.some((pattern) => minimatch(file, pattern, { windowsPathsNoEscape: true }));
-    const specs = lists.spec.map((spec) => mochaSpec(folder, spec, extensions, recursive, included));
+    const rules = mochaGlobRules(this.version, process.platform);
+    const specs = lists.spec.map((spec) => mochaSpec(folder, spec, extensions, recursive, included, rules));
     const loaded = new Set<string>();
     for (const entry of lists.file) {
       const target = path.resolve(folder, entry);
@@ -2255,11 +2256,7 @@ function writtenRoot(settings: Setting): string | null | { setting: Unknown; key
   return null;
 }
 
-/**
- * The options Mocha's glob library matches a spec glob with. Before Mocha 11 it tells upper from lower case on every
- * system; from 11 it does so on Linux and ignores case on macOS and Windows. The scan tells them apart everywhere, so
- * that a project gets the same files on every system.
- */
+/** The options Mocha's glob library matches a spec glob with. */
 const SPEC_GLOB = {
   windowsPathsNoEscape: true,
   nonegate: true,
@@ -2267,36 +2264,88 @@ const SPEC_GLOB = {
   optimizationLevel: 2,
 } as const;
 
+/** How Mocha's glob library reads a spec on a system. */
+export interface MochaGlobRules {
+  /**
+   * Mocha 10's glob 8 counts every character class, and braces that expand to several patterns, as wildcards. From
+   * Mocha 11, a one-letter class such as `[a]` and braces alone leave a spec a path, to which Mocha adds its extensions.
+   */
+  glob8: boolean;
+  /** A path, and a part of a glob without wildcards, finds a file in any case: on macOS and Windows, as their file systems do. */
+  pathsIgnoreCase: boolean;
+  /** Wildcards match a name in any case: from Mocha 11, whose glob library ignores case on macOS and Windows. */
+  globsIgnoreCase: boolean;
+}
+
+/** The rules Mocha's glob library reads a spec with, for a Mocha version on a system. */
+export function mochaGlobRules(version: [number, number] | null, platform: NodeJS.Platform): MochaGlobRules {
+  const glob8 = !atLeast(version, 11, 0);
+  const pathsIgnoreCase = platform === 'darwin' || platform === 'win32';
+  return { glob8, pathsIgnoreCase, globsIgnoreCase: pathsIgnoreCase && !glob8 };
+}
+
 /**
  * Mocha looks for the literal file or folder first, then expands a glob or tries the configured extensions. A
  * folder selects files with those extensions, skipping hidden filenames and descending only with `recursive`.
  */
-function mochaSpec(
+export function mochaSpec(
   folder: string,
   spec: string,
   extensions: string[],
   recursive: boolean,
   included: (name: string) => boolean,
+  rules: MochaGlobRules,
 ): (file: string) => boolean {
-  const target = path.resolve(folder, spec);
+  // A path compared as the file system compares it.
+  const key = (file: string) => (rules.pathsIgnoreCase ? file.toLowerCase() : file);
+  const target = key(path.resolve(folder, spec));
   // Let the host filesystem decide whether a missing component before `..` prevents a literal lookup.
   const literal = path.isAbsolute(spec) ? spec : folder + path.sep + spec;
   const stat = statSync(literal, { throwIfNoEntry: false });
-  if (stat?.isFile()) return (file) => file === target && included(posix(spec));
+  if (stat?.isFile()) return (file) => key(file) === target && included(posix(spec));
   const lookupName = (file: string) => posix(path.isAbsolute(spec) ? file : path.relative(folder, file));
   if (!stat?.isDirectory()) {
     const written = posix(path.isAbsolute(spec) ? path.relative(folder, spec) : spec).replace(/^(?:\.\/)+/, '');
-    // Mocha's glob library expands braces but counts only wildcards and extglobs as magic.
-    const magic = picomatch.scan(written.replace(/\[[^[\]\\]\]|[{}]/g, '_'), { nonegate: true }).isGlob;
+    // Mocha's glob library expands braces. From Mocha 11 it counts only wildcards and extglobs as magic.
+    const magic = rules.glob8
+      ? braceExpand(written).length > 1 || picomatch.scan(written.replace(/[{}]/g, '_'), { nonegate: true }).isGlob
+      : picomatch.scan(written.replace(/\[[^[\]\\]\]|[{}]/g, '_'), { nonegate: true }).isGlob;
     const pattern = magic ? written : written + '+(' + extensions.map((ext) => '.' + ext).join('|') + ')';
-    return (file) => minimatch(posix(path.relative(folder, file)), pattern, SPEC_GLOB) && included(lookupName(file));
+    const matches = specGlob(pattern, rules);
+    return (file) => matches(posix(path.relative(folder, file))) && included(lookupName(file));
   }
   return (file) => {
-    if (!isInside(target, file) || path.basename(file).startsWith('.')) return false;
-    if (!recursive && path.dirname(file) !== target) return false;
+    if (!isInside(target, key(file)) || path.basename(file).startsWith('.')) return false;
+    if (!recursive && key(path.dirname(file)) !== target) return false;
     // An extension may have several parts, as `spec.js`.
     return extensions.some((extension) => file.endsWith(`.${extension}`)) && included(lookupName(file));
   };
+}
+
+/** Whether a relative path, with `/`, matches a spec glob as Mocha's glob library matches it. */
+function specGlob(pattern: string, rules: MochaGlobRules): (relative: string) => boolean {
+  const options = { ...SPEC_GLOB, nocase: rules.globsIgnoreCase };
+  // Mocha 10's glob looks up each part without wildcards on the file system, which ignores case on macOS and Windows,
+  // and matches the other parts in the case of each letter.
+  const patterns =
+    rules.pathsIgnoreCase && !rules.globsIgnoreCase
+      ? braceExpand(pattern, SPEC_GLOB).map((expanded) =>
+          expanded
+            .split('/')
+            .map((part) => (picomatch.scan(part, { nonegate: true }).isGlob ? part : anyCase(part)))
+            .join('/'),
+        )
+      : [pattern];
+  return (relative) => patterns.some((item) => minimatch(relative, item, options));
+}
+
+/** A glob that matches a name in any case: each letter becomes a class of its lower and upper case. */
+function anyCase(name: string): string {
+  return name.replace(/./gsu, (char) =>
+    char.toLowerCase() === char.toUpperCase()
+      ? escapeGlob(char, { windowsPathsNoEscape: true })
+      : `[${char.toLowerCase()}${char.toUpperCase()}]`,
+  );
 }
 
 /** A config's settings without `test.projects`, as an inline project inherits them; both are known objects. */

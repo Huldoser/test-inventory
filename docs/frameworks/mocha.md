@@ -78,14 +78,17 @@ Mocha reads comma-separated extension and preload lists, including preloads give
 extension or as a directory with an index file. Both `ignore` and `exclude` apply to the path each spec produces.
 A [GitHub Actions step](/reference/output#configs) can also select a Mocha config with `--config`.
 Extensionless preloads are also discovered when the project root is a directory link.
-Glob lookup follows Mocha's character classes and extended patterns. A single-character class such as `[a]`
-also participates in Mocha's extension lookup when the named path does not exist.
+Glob lookup follows Mocha's character classes and extended patterns. From Mocha 11, a single-character class such as
+`[a]` also participates in Mocha's extension lookup when the named path does not exist; Mocha 10 reads it, and braces
+that expand to several patterns, as wildcards.
 Ignore and exclude patterns support negated character classes such as `test/[!a].js` and extended patterns such as `test/!(orders).js`.
 They tell upper from lower case on every system, as Mocha does, so `test/*.LEGACY.js` doesn't leave out
 `test/fills.legacy.js`, even on macOS and Windows, and `test/[[:lower:]]*.js` doesn't leave out `test/Orders.spec.js`.
-Spec globs tell upper from lower case on every system too, as Mocha 10 does everywhere and Mocha 11 and later do on
-Linux, so a project lists the same files on every system. On macOS and Windows, Mocha 11 and later ignore case in a
-spec glob, so there `test/[a-z]*.js` also runs `test/Orders.spec.js`, which the scan doesn't list as run.
+A spec follows the system the scan runs on, as Mocha does. On Linux it tells upper from lower case. On macOS and
+Windows, a path such as `test/ORDERS.spec.js`, or the part of a glob without wildcards, such as `TEST/` in
+`TEST/*.spec.js`, finds a file in any case, as their file systems do; from Mocha 11, wildcards ignore case there too,
+so `test/[a-z]*.js` also runs `test/Orders.spec.js`. A project whose specs depend on case can list different files on
+Linux than on macOS or Windows, as Mocha runs different files there.
 
 A file can assign a custom registration method to a Mocha function. For example, a call to `it.cond` follows the
 inline function the file assigned to `it.cond` and binds the supplied test title and condition.
