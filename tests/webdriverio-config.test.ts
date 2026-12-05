@@ -98,6 +98,95 @@ describe('WebdriverIO config files', () => {
     expect(await files({ '@wdio/cli': '^10.0.0' })).toEqual([separately, ['approximate-framework-version']]);
   });
 
+  describe('the rules of each WebdriverIO version', () => {
+    // What `ConfigParser.getSpecs()` of `@wdio/config` returns for each capability, checked with each version named.
+    const run = async (config: string, frameworkVersion: string) => {
+      const root = project({
+        'package.json': JSON.stringify({ name: 'trading-e2e', devDependencies: { '@wdio/cli': frameworkVersion } }),
+        'wdio.conf.js': `exports.config = { ${config} };\n`,
+        'blotter.e2e.js': SPEC,
+        'test/specs/orders/ticket.e2e.js': SPEC,
+        'test/specs/orders/legacy-ticket.e2e.js': SPEC,
+        'test/specs/smoke/login.e2e.js': SPEC,
+        'test/specs/fills/partial.e2e.js': SPEC,
+      });
+      const inventory = await scan({ root, framework: 'webdriverio' });
+      return inventory.tests.map((test) => test.relativeFilePath.replace('test/specs/', ''));
+    };
+    const ALL = ['fills/partial.e2e.js', 'orders/legacy-ticket.e2e.js', 'orders/ticket.e2e.js', 'smoke/login.e2e.js'];
+    const without = (...left: string[]) => ALL.filter((file) => !left.includes(file));
+    const CHROME = "capabilities: [{ browserName: 'chrome' }]";
+
+    it('reads every exclude entry as a glob before 8.29, and all as text from 8.29 when one is not a path', async () => {
+      const config = `specs: ['./test/specs/**/*.e2e.js'], exclude: ['./test/specs/orders/legacy-*.e2e.js', 'smoke'], ${CHROME}`;
+      expect(await run(config, '7.40.0')).toEqual(without('orders/legacy-ticket.e2e.js'));
+      expect(await run(config, '8.14.6')).toEqual(without('orders/legacy-ticket.e2e.js'));
+      expect(await run(config, '8.29.3')).toEqual(without('smoke/login.e2e.js'));
+      expect(await run(config, '10.2.0')).toEqual(without('orders/legacy-ticket.e2e.js', 'smoke/login.e2e.js'));
+    });
+
+    it('counts a * as a path in an exclude entry from 8.43 on the 8 line and from 9.11', async () => {
+      const config = `specs: ['./test/specs/**/*.e2e.js'], exclude: ['legacy-*'], ${CHROME}`;
+      expect(await run(config, '8.31.1')).toEqual(ALL);
+      expect(await run(config, '8.43.0')).toEqual(without('orders/legacy-ticket.e2e.js'));
+      expect(await run(config, '9.10.1')).toEqual(ALL);
+      expect(await run(config, '9.11.0')).toEqual(without('orders/legacy-ticket.e2e.js'));
+    });
+
+    it('matches a glob without a slash at any depth from 8.14, and before only in the folder', async () => {
+      const config = `specs: ['*.e2e.js', './test/specs/orders/*.e2e.js'], exclude: ['legacy-*.e2e.js'], ${CHROME}`;
+      expect(await run(config, '8.0.0')).toEqual([
+        'blotter.e2e.js',
+        ...without('fills/partial.e2e.js', 'smoke/login.e2e.js'),
+      ]);
+      expect(await run(config, '9.11.0')).toEqual([
+        'blotter.e2e.js',
+        'fills/partial.e2e.js',
+        'orders/ticket.e2e.js',
+        'smoke/login.e2e.js',
+      ]);
+    });
+
+    it("replaces the config's exclude with a capability's before 7.26, uses it only when the config's leaves out no file until 9.15, and adds it from 9.16", async () => {
+      const capability = "capabilities: [{ browserName: 'chrome', exclude: ['./test/specs/smoke/*.e2e.js'] }]";
+      const config = (exclude: string) => `specs: ['./test/specs/**/*.e2e.js'], exclude: [${exclude}], ${capability}`;
+      const legacy = "'./test/specs/orders/legacy-*.e2e.js'";
+      const archive = "'./test/specs/archive/*.e2e.js'";
+      expect(await run(config(legacy), '7.25.4')).toEqual(without('smoke/login.e2e.js'));
+      expect(await run(config(legacy), '7.26.0')).toEqual(without('orders/legacy-ticket.e2e.js'));
+      expect(await run(config(archive), '7.26.0')).toEqual(without('smoke/login.e2e.js'));
+      expect(await run(config("'legacy'"), '9.15.0')).toEqual(without('orders/legacy-ticket.e2e.js'));
+      expect(await run(config(legacy), '9.16.0')).toEqual(without('orders/legacy-ticket.e2e.js', 'smoke/login.e2e.js'));
+    });
+
+    it('reads only specs and exclude in a capability, outside alwaysMatch, before 8.31', async () => {
+      const capabilities = [
+        "capabilities: [{ browserName: 'chrome', 'wdio:specs': ['./test/specs/smoke/*.e2e.js'] }]",
+        "capabilities: [{ alwaysMatch: { browserName: 'chrome', specs: ['./test/specs/smoke/*.e2e.js'] } }]",
+      ];
+      for (const capability of capabilities) {
+        const config = `specs: ['./test/specs/orders/*.e2e.js'], ${capability}`;
+        expect(await run(config, '8.30.0'), capability).toEqual([
+          'orders/legacy-ticket.e2e.js',
+          'orders/ticket.e2e.js',
+        ]);
+        expect(await run(config, '8.31.1'), capability).toEqual(['smoke/login.e2e.js']);
+      }
+    });
+
+    it('reads globs from the folder wdio starts in, not rootDir, before 8.0', async () => {
+      const config = `rootDir: 'test', specs: ['./specs/orders/*.e2e.js', './test/specs/fills/*.e2e.js'], ${CHROME}`;
+      expect(await run(config, '7.40.0')).toEqual(['fills/partial.e2e.js']);
+      expect(await run(config, '8.0.0')).toEqual(['orders/legacy-ticket.e2e.js', 'orders/ticket.e2e.js']);
+    });
+
+    it('reads an exclude entry that names a suite as text before 9.23', async () => {
+      const config = `specs: ['./test/specs/**/*.e2e.js'], exclude: ['smoke'], suites: { smoke: ['./test/specs/smoke/*.e2e.js'] }, ${CHROME}`;
+      expect(await run(config, '9.22.0')).toEqual(without('smoke/login.e2e.js'));
+      expect(await run(config, '9.23.1')).toEqual(ALL);
+    });
+  });
+
   it("reads Jasmine's specs with jasmineOpts' timeout when the config's framework is jasmine", async () => {
     const root = project({
       'package.json': WDIO_PACKAGE,

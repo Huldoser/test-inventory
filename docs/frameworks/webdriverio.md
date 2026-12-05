@@ -74,6 +74,10 @@ package.json script in its folder or above starts `wdio` with a config whose `sp
 `mochaOpts.grep` or `jasmineOpts.grep` are not read. A spec used by several capabilities or workers is listed
 once. The inventory counts declarations, not browser executions.
 
+How `exclude`, `rootDir` and a capability's `specs` and `exclude` are read changed between WebdriverIO 7 and 10.2,
+for example, WebdriverIO 7 reads every `exclude` entry as a glob. The scan follows the project's version; the exact
+file selection below lists each rule.
+
 The config's `mochaOpts.timeout`, `retries` and `ui`, or `jasmineOpts.defaultTimeoutInterval`, apply.
 The default timeout is WebdriverIO's 10 seconds; `defaultTimeoutInterval: 0` means 60 seconds.
 
