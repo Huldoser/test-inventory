@@ -1,6 +1,7 @@
-import { symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { mochaGlobRules, mochaSpec } from '../src/config-runs.ts';
 import { scan } from '../src/index.ts';
 import { project } from './project.ts';
 
@@ -591,15 +592,72 @@ describe('Mocha glob expansion before file collection', () => {
   // Mocha 10.8.2 runs only `test/fills.spec.js` on every system, as Mocha 11 and later do on Linux; on macOS and
   // Windows, their glob library ignores case and runs `test/Orders.spec.js` too.
   it.each(['test/[a-z]*.js', 'test/{f,o}*.js', 'test/*RDERS.spec.js'])(
-    'matches the Mocha spec glob %s in the case of each letter on every system',
+    'matches the Mocha spec glob %s in the case of each letter on Linux, and in any case on macOS and Windows',
     async (spec) => {
-      const root = project({
-        'package.json': manifest('mocha', '12.0.3', `mocha 'test/fills.spec.js' '${spec}'`),
-        ...testSources(['test/Orders.spec.js', 'test/fills.spec.js']),
-      });
-      await expectFiles(root, ['test/fills.spec.js']);
+      const files = ['test/Orders.spec.js', 'test/fills.spec.js'];
+      const ignoresCase = process.platform === 'darwin' || process.platform === 'win32';
+      for (const version of ['10.8.2', '12.0.3']) {
+        const root = project({
+          'package.json': manifest('mocha', version, `mocha 'test/fills.spec.js' '${spec}'`),
+          ...testSources(files),
+        });
+        await expectFiles(root, ignoresCase && version !== '10.8.2' ? files : ['test/fills.spec.js']);
+      }
     },
   );
+});
+
+describe('the case of the letters in a Mocha spec', () => {
+  const [ORDERS, FILLS, QUOTES] = ['test/Orders.spec.js', 'test/fills.spec.js', 'test/Quotes-L2/stream.spec.js'];
+  const select = (spec: string, mocha: [number, number], platform: NodeJS.Platform) => {
+    const root = project(testSources([ORDERS, FILLS, QUOTES]));
+    const matches = mochaSpec(root, spec, ['js', 'cjs', 'mjs'], false, () => true, mochaGlobRules(mocha, platform));
+    return [ORDERS, FILLS, QUOTES].filter((file) => matches(path.join(root, file)));
+  };
+
+  // What Mocha 10.8.2 and 12.0.3 ran on macOS. On Linux, every part of a spec tells upper from lower case.
+  it.each([
+    { spec: 'test/[a-z]*.js', mocha10: [FILLS], mocha12: [ORDERS, FILLS], linux: [FILLS] },
+    { spec: 'test/*RDERS.spec.js', mocha10: [], mocha12: [ORDERS], linux: [] },
+    { spec: 'test/ORDERS.spec', mocha10: [], mocha12: [ORDERS], linux: [] },
+    { spec: 'TEST/*.spec.js', mocha10: [ORDERS, FILLS], mocha12: [ORDERS, FILLS], linux: [] },
+    { spec: 'TEST/[a-z]*.js', mocha10: [FILLS], mocha12: [ORDERS, FILLS], linux: [] },
+    { spec: 'test/quotes-l2/*.spec.js', mocha10: [QUOTES], mocha12: [QUOTES], linux: [] },
+  ])(
+    'matches $spec in any case on macOS and Windows, its wildcards only from Mocha 11',
+    ({ spec, mocha10, mocha12, linux }) => {
+      for (const platform of ['darwin', 'win32'] as const) {
+        expect(select(spec, [10, 8], platform), platform).toEqual(mocha10);
+        expect(select(spec, [12, 0], platform), platform).toEqual(mocha12);
+      }
+      expect(select(spec, [10, 8], 'linux')).toEqual(linux);
+      expect(select(spec, [12, 0], 'linux')).toEqual(linux);
+    },
+  );
+
+  it('finds a file or folder a spec names in another case where the file system ignores case', () => {
+    const ignoresCase = existsSync(path.join(project({ 'test/fills.spec.js': order }), 'TEST'));
+    for (const platform of ['darwin', 'win32', 'linux'] as const) {
+      const found = ignoresCase && platform !== 'linux';
+      for (const mocha of [
+        [10, 8],
+        [12, 0],
+      ] as const) {
+        expect(select('test/ORDERS.spec.js', [...mocha], platform)).toEqual(found ? [ORDERS] : []);
+        expect(select('test/quotes-l2', [...mocha], platform)).toEqual(found ? [QUOTES] : []);
+        expect(select('test/fills.spec.js', [...mocha], platform)).toEqual([FILLS]);
+        expect(select('test/Quotes-L2', [...mocha], platform)).toEqual([QUOTES]);
+      }
+    }
+  });
+
+  it.each([
+    { spec: 'test/{fills,Quotes-L2/stream}.spec.js', mocha10: [FILLS, QUOTES] },
+    { spec: 'test/[f]ills.spec.js', mocha10: [FILLS] },
+  ])('reads braces and a one-letter class in $spec as wildcards only before Mocha 11', ({ spec, mocha10 }) => {
+    expect(select(spec, [10, 8], 'linux')).toEqual(mocha10);
+    expect(select(spec, [12, 0], 'linux')).toEqual([]);
+  });
 });
 
 it('reports an unknown script working directory when a package leaves the scanned project', async () => {
