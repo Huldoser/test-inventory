@@ -1292,17 +1292,21 @@ export class ConfigRuns {
   }
 
   /**
-   * The files `wdio` runs: those under `rootDir`, the config's folder by default, that a `specs` glob matches, also in
-   * the nested lists that group files into one worker, less those `exclude` leaves out. A capability's own `specs` replace the config's for it, and its `exclude` adds to the config's. Globs leave out
-   * dot files and folders, and one without a `/` matches a file's name at any depth. An `exclude` entry that holds a
-   * `/`, `\` or `*` is a glob too, and any other leaves out every file whose URL contains it; before WebdriverIO 10.2,
-   * the entries are globs only when every one holds such a character, and otherwise each is read as text. Files given
-   * with `--spec` replace `specs`, so scanned with globs, every file they match counts as run, less the excludes. The
-   * config's `mochaOpts.timeout` and `retries`, or `jasmineOpts.defaultTimeoutInterval`, apply to every test.
+   * The files `wdio` runs: those under `rootDir`, the config's folder by default, or before WebdriverIO 8 the folder it
+   * starts in, that a `specs` glob matches, also in the nested lists that group files into one worker, less those
+   * `exclude` leaves out. A capability's own `specs` replace the config's for it; how its `exclude` joins the config's
+   * depends on the version. Globs leave out dot files and folders, and from 8.14 one without a `/` matches a file's name
+   * at any depth. From 8.29, `exclude` entries can be text that a file's URL contains (see `webdriverioExcludes`). Files
+   * given with `--spec` replace `specs`, so scanned with globs, every file they match counts as run, less the excludes.
+   * The config's `mochaOpts.timeout` and `retries`, or `jasmineOpts.defaultTimeoutInterval`, apply to every test.
+   *
+   * Some rules changed in a patch release, and the version holds no patch, so a whole minor version follows its newest
+   * release: 8.14.0 to 8.14.4 match names in the folder only, and 8.29.0 and 8.29.1 read every entry as a glob.
    */
   private webdriverioProject(config: ConfigFile): Project {
     const { settings } = config;
-    const writtenRoot = settingAt(settings, ['rootDir']);
+    const since = (major: number, minor: number) => atLeast(this.version, major, minor);
+    const writtenRoot = since(8, 0) ? settingAt(settings, ['rootDir']) : null;
     if (
       writtenRoot !== null &&
       !isUnset(writtenRoot) &&
@@ -1310,11 +1314,14 @@ export class ConfigRuns {
     ) {
       return this.unknownProject(config, unknownAt(writtenRoot), 'rootDir');
     }
-    // The config's `rootDir`, from the folder `wdio` starts in, replaces the config's folder.
+    // The config's `rootDir`, from the folder `wdio` starts in, replaces the config's folder. WebdriverIO 7 has no
+    // `rootDir` and globs from the folder it starts in.
     const folder =
       writtenRoot?.kind === 'value' && typeof writtenRoot.value === 'string'
         ? path.resolve(this.configs.root, writtenRoot.value)
-        : path.dirname(config.file);
+        : since(8, 0)
+          ? path.dirname(config.file)
+          : this.configs.root;
     const globs = (owner: Setting, keys: string[]): string[] | Unknown | null => {
       const setting = keys.map((key) => settingAt(owner, [key])).find((item) => item !== null && !isUnset(item));
       if (!setting) return null;
@@ -1331,46 +1338,67 @@ export class ConfigRuns {
       const slashed = glob.replaceAll('\\', '/');
       return path.posix.normalize(path.isAbsolute(slashed) ? posix(path.relative(folder, slashed)) : slashed);
     };
-    // As glob's matchBase does, a pattern without a slash matches at any depth, outside dot folders too; the slash of
-    // `./` counts. A pattern that starts with `!` matches no file in glob.
-    const matcher = (list: string[]) =>
-      picomatch(
-        list
-          .filter((glob) => !glob.startsWith('!'))
-          .map((glob) => (/[/\\]/.test(glob) ? fromRoot(glob) : `**/${fromRoot(glob)}`)),
-      );
+    // From 8.14, as glob's matchBase does, a pattern without a slash matches at any depth, outside dot folders too; the
+    // slash of `./` counts. A pattern that starts with `!` matches no file in glob.
+    const relativeGlobs = (list: string[]) =>
+      list
+        .filter((glob) => !glob.startsWith('!'))
+        .map((glob) => (since(8, 14) && !/[/\\]/.test(glob) ? `**/${fromRoot(glob)}` : fromRoot(glob)));
+    const matcher = (list: string[]) => picomatch(relativeGlobs(list));
     const specs = globs(settings, ['specs']) ?? [];
     if (!Array.isArray(specs)) return this.unknownProject(config, specs, 'specs');
     const written = globs(settings, ['exclude']) ?? [];
     if (!Array.isArray(written)) return this.unknownProject(config, written, 'exclude');
-    const excludes = written.filter((item) => !isSuiteName(settings, item));
-    // An entry with a `/`, `\` or `*` is a glob, and any other text in a file's URL. From WebdriverIO 10.2 each entry is
-    // read on its own; before, the entries are globs only when every one is, and otherwise all of them are text.
-    const isPath = (item: string) => /[/\\*]/.test(item);
-    const allPaths = excludes.every(isPath);
-    const keywords = excludes.filter((item) => (atLeast(this.version, 10, 2) ? !isPath(item) : !allPaths));
-    const isPathExcluded = matcher(excludes.filter((item) => !keywords.includes(item)));
-    const isExcluded = (file: string, relative: string) =>
-      isPathExcluded(relative) || keywords.some((item) => pathToFileURL(file).href.includes(item));
-    // Each capability may set its own specs, which replace the config's, and excludes, added to the config's, inside
-    // `alwaysMatch` when it has one. WebdriverIO 10 reads only `wdio:specs` and `wdio:exclude`.
+    // From 9.23, an entry that names a suite leaves out that suite, which only `--suite` runs, and no spec.
+    const excludes = since(9, 23) ? written.filter((item) => !isSuiteName(settings, item)) : written;
+    const { paths, texts } = webdriverioExcludes(this.version, excludes);
+    const isPathExcluded = matcher(paths);
+    const isConfigExcluded = (file: string, relative: string) =>
+      isPathExcluded(relative) || texts.some((item) => pathToFileURL(file).href.includes(item));
+    // Before 7.26 a capability's `exclude` replaces the config's. Until 9.15 it applies only when the config's leaves
+    // out nothing: it has no text entry and its globs find no file with an extension WebdriverIO takes. From 9.16 the
+    // two add up.
+    let configExcludesNothing: boolean | undefined;
+    const excludesNothing = () =>
+      (configExcludesNothing ??=
+        texts.length === 0 &&
+        (paths.length === 0 ||
+          !globSync(relativeGlobs(paths), { cwd: folder, expandDirectories: false }).some((file) =>
+            WDIO_EXTENSIONS.some((extension) => file.endsWith(extension)),
+          )));
+    type Excluded = (file: string, relative: string) => boolean;
+    const withCapability = (own: string[] | null): Excluded => {
+      if (own === null) return isConfigExcluded;
+      const isOwnExcluded = matcher(own);
+      if (!since(7, 26)) return (_file, relative) => isOwnExcluded(relative);
+      if (!since(9, 16)) {
+        return (file, relative) => (excludesNothing() ? isOwnExcluded(relative) : isConfigExcluded(file, relative));
+      }
+      return (file, relative) => isConfigExcluded(file, relative) || isOwnExcluded(relative);
+    };
+    // Each capability may set its own specs, which replace the config's, and excludes. From 8.31 they are read inside
+    // `alwaysMatch` when it has one, as `wdio:specs` and `wdio:exclude` too, and WebdriverIO 10 reads only those.
     const capabilities = settingAt(settings, ['capabilities']);
-    const [specKeys, excludeKeys] = atLeast(this.version, 10, 0)
+    const [specKeys, excludeKeys] = since(10, 0)
       ? [['wdio:specs'], ['wdio:exclude']]
-      : [
-          ['specs', 'wdio:specs'],
-          ['exclude', 'wdio:exclude'],
-        ];
-    const runs: { isSpec: (relative: string) => boolean; isExcluded: (relative: string) => boolean }[] = [];
+      : since(8, 31)
+        ? [
+            ['specs', 'wdio:specs'],
+            ['exclude', 'wdio:exclude'],
+          ]
+        : [['specs'], ['exclude']];
+    const runs: { isSpec: (relative: string) => boolean; isExcluded: Excluded }[] = [];
     for (const capability of capabilities?.kind === 'list' && capabilities.items.length > 0
       ? capabilities.items
       : [emptySettings()]) {
-      const options = settingAt(capability, ['alwaysMatch']) ?? capability;
+      const options = (since(8, 31) ? settingAt(capability, ['alwaysMatch']) : null) ?? capability;
       const own = globs(options, specKeys);
       if (own !== null && !Array.isArray(own)) return this.unknownProject(config, own, 'capabilities.specs');
-      const exclude = globs(options, excludeKeys) ?? [];
-      if (!Array.isArray(exclude)) return this.unknownProject(config, exclude, 'capabilities.exclude');
-      runs.push({ isSpec: matcher(own ?? specs), isExcluded: matcher(exclude) });
+      const exclude = globs(options, excludeKeys);
+      if (exclude !== null && !Array.isArray(exclude)) {
+        return this.unknownProject(config, exclude, 'capabilities.exclude');
+      }
+      runs.push({ isSpec: matcher(own ?? specs), isExcluded: withCapability(exclude) });
     }
     const framework = settingAt(settings, ['framework']);
     const isJasmine = framework?.kind === 'value' && framework.value === 'jasmine';
@@ -1406,9 +1434,10 @@ export class ConfigRuns {
       unknown: null,
       runs: (file) => {
         const relative = posix(path.relative(folder, file));
-        if (isExcluded(file, relative)) return false;
         // Files given with `--spec` replace every capability's specs.
-        const running = runs.some((run) => (!this.findsFiles || run.isSpec(relative)) && !run.isExcluded(relative));
+        const running = runs.some(
+          (run) => (!this.findsFiles || run.isSpec(relative)) && !run.isExcluded(file, relative),
+        );
         return running ? 'test' : false;
       },
     };
@@ -2697,6 +2726,26 @@ export function mochaInterface(placement: Placement, configs: Configs): MochaInt
   // A command line without a config file has no config to report it on.
   if (config) configs.reportConfig(config, message);
   return 'bdd';
+}
+
+/** The extensions of the files WebdriverIO's globs find; it drops any other file they match. */
+const WDIO_EXTENSIONS = ['.js', '.jsx', '.mjs', '.mts', '.es6', '.ts', '.tsx', '.feature', '.coffee', '.cjs'];
+
+/**
+ * How a WebdriverIO version reads `exclude` entries: as globs, or as text that a spec's `file://` URL contains. Before
+ * 8.29 every entry is a glob. From 8.29 an entry with a `/` or `\` is a path, and so is one with a `*` from 8.43 on the
+ * 8 line and from 9.11. Until 10.1 the entries are globs only when every one is a path, and otherwise all are text; from
+ * 10.2 each entry is read on its own.
+ */
+function webdriverioExcludes(
+  version: [number, number] | null,
+  entries: string[],
+): { paths: string[]; texts: string[] } {
+  if (!atLeast(version, 8, 29)) return { paths: entries, texts: [] };
+  const starIsPath = atLeast(version, 9, 11) || (atLeast(version, 8, 43) && !atLeast(version, 9, 0));
+  const isPath = (item: string) => /[/\\]/.test(item) || (starIsPath && item.includes('*'));
+  if (atLeast(version, 10, 2)) return { paths: entries.filter(isPath), texts: entries.filter((item) => !isPath(item)) };
+  return entries.every(isPath) ? { paths: entries, texts: [] } : { paths: [], texts: entries };
 }
 
 /**
