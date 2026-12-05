@@ -573,15 +573,23 @@ config's, applies to every test, its `runMode` when it is an object, as `cypress
 <!-- #region files-webdriverio -->
 
 For WebdriverIO: the files
-under `rootDir`, the config's folder unless the config sets it, that a `specs` glob matches, also in the nested lists
-that group files into one worker, with an extension WebdriverIO takes, such as `.js` or `.ts`, without dot files and
-folders, less those `exclude` leaves out. A capability's own `wdio:specs`, or before WebdriverIO 10 its `specs`,
-replace the config's for that capability, and its `wdio:exclude`, or before 10 its `exclude`, adds to the config's, read
-inside its `alwaysMatch` when it has one; a file runs when a capability runs it. As in WebdriverIO, a glob without a
-`/` matches a file's name at any depth, though `./` counts as one, a glob that starts with `!` matches nothing, and a
-`\` is read as `/`. An `exclude` entry that holds a `/`, `\` or `*` is a glob too, and any other leaves out every
-file whose `file://` URL contains it. Before WebdriverIO 10.2, the entries are globs only when every one holds such a
-character, and otherwise each of them is read as text.
+under `rootDir`, the config's folder unless the config sets it, or before WebdriverIO 8, which has no `rootDir`, the
+folder `wdio` starts in, that a `specs` glob matches, also in the nested lists that group files into one worker, with
+an extension WebdriverIO takes, such as `.js` or `.ts`, without dot files and folders, less those `exclude` leaves out.
+A capability's own `wdio:specs`, or before WebdriverIO 10 its `specs`, replace the config's for that capability, read
+inside its `alwaysMatch` when it has one; before 8.31, only `specs` is read, and not inside `alwaysMatch`. Its
+`wdio:exclude`, or before 10 its `exclude`, read the same way, adds to the config's from 9.16. From 7.26 to 9.15 it
+applies only when the config's `exclude` leaves out nothing: it has no text entry, and its globs find no file. Before
+7.26 it replaces the config's. A file runs when a capability runs it. As in WebdriverIO, a glob without a `/` matches
+a file's name at any depth from 8.14, and before only in the folder, though `./` counts as one; a glob that starts with
+`!` matches nothing, and a `\` is read as `/`.
+
+Before WebdriverIO 8.29, every `exclude` entry is a glob. From 8.29, an entry that holds a `/` or `\`, or a `*` from
+8.43 on the 8 line and from 9.11, is a glob, and any other leaves out every file whose `file://` URL contains it. From
+10.2 each entry is read on its own; before, the entries are globs only when every one holds such a character, and
+otherwise each of them is read as text. From 9.23, an entry that names one of `suites` leaves out no file. The scan
+knows a version's major and minor parts only, so 8.14.0 to 8.14.4, which match a name only in the folder, and 8.29.0
+and 8.29.1, which read every entry as a glob, are read as the newest release of their minor version.
 `suites` run only with `--suite`, so they are not read. Scanned with globs, every file they match counts as run, less
 the excludes, as files given with `--spec` replace `specs`. A file that two capabilities run, or that a group of files
 and another entry both name, runs in two workers, but is listed once. The config's `framework`, Mocha by default, or
