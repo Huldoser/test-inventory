@@ -176,6 +176,8 @@ export interface ExtractOptions {
   version: readonly [number, number] | null;
   /** Additional package specifiers whose exports count as test and assertion functions. */
   testPackages?: ReadonlySet<string>;
+  /** Custom assertion helper names recognized in test bodies as runtime assertions. */
+  assertionHelpers?: ReadonlySet<string>;
 }
 
 /** Reads a module a helper is imported from as a frame; null when it can't be parsed. */
@@ -2390,7 +2392,13 @@ class Walker {
    * `expect.hasAssertions()`.
    */
   private expectCall(call: CallExpression, test: PendingTest): void {
-    const classified = classifyAssertionCall(call, this.frame.values, this.scopes, this.options.testPackages);
+    const classified = classifyAssertionCall(
+      call,
+      this.frame.values,
+      this.scopes,
+      this.options.testPackages,
+      this.options.assertionHelpers,
+    );
     test.assertionCount += classified.count;
     test.weakAssertionCount += classified.weak;
     test.vacuousAssertionCount += classified.vacuous;
@@ -2700,7 +2708,13 @@ class Walker {
     this.countWaits(call, declaration.hashed, test.fixedWaits, false);
     this.withDeclarationBody(declaration, call, (body) => {
       if (declaration.fn || !call.arguments.some((argument) => wrappedFunction(argument) === body))
-        test.hasAssertionCall = bodyAssertion(body, this.frame.values, this.scopes, this.options.testPackages);
+        test.hasAssertionCall = bodyAssertion(
+          body,
+          this.frame.values,
+          this.scopes,
+          this.options.testPackages,
+          this.options.assertionHelpers,
+        );
       this.withCase(body, args, () => {
         this.visitCallback(body, {
           ...context,

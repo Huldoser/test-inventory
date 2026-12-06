@@ -1,6 +1,10 @@
 export { scan } from './scan.ts';
 export { diffInventories } from './diff.ts';
+export { diffGit } from './git-diff.ts';
+export type { GitDiffOptions, GitDiffResult } from './git-diff.ts';
 export { formatDiffMarkdown } from './diff-markdown.ts';
+export { formatSarif, formatDiffSarif } from './sarif.ts';
+export type { SarifLevel, SarifLocation, SarifLog, SarifResult, SarifRule } from './sarif.ts';
 export type { ChangeKind, CloneGroup, InventoryDiff, MatchMethod, TestChange } from './diff.ts';
 export { scanSource } from './scan-source.ts';
 export { filterInventory, pickTestFields } from './filter.ts';

@@ -34,10 +34,16 @@ git diff --name-only origin/main... | npx test-inventory --related - --format co
 npx playwright test tests/orders/limit-orders.spec.ts tests/orders/market-orders.spec.ts tests/orders/order-lifecycle.spec.ts tests/portfolio.spec.ts --config playwright.config.ts --project chromium webkit
 ```
 
-Compare two saved scans to catch additions, removals, renames, moves, newly skipped tests and weakened or vacuous assertions:
+Compare your branch against a git ref (or two saved scans) to catch additions, removals, renames, moves, newly skipped tests and weakened or vacuous assertions:
 
 ```sh
-npx test-inventory diff base.json head.json --format markdown
+npx test-inventory diff --git origin/main --format markdown
+```
+
+Emit SARIF 2.1.0 findings for GitHub Code Scanning or IDE SARIF viewers:
+
+```sh
+npx test-inventory diff --git origin/main --format sarif --output test-diff.sarif
 ```
 
 In a project with several runners, pass `--framework <name>`. Pass quoted globs to select specific files instead of reading runner configs, or see your [framework guide](https://huldoser.github.io/test-inventory/frameworks/).
@@ -125,7 +131,7 @@ const todo = inventory.tests.filter((test) => test.isTodo).map((test) => test.fu
 const commands = runCommands(filterInventory(inventory, { related: ['src/orders/pricing.ts'] }));
 ```
 
-`scanSource()` scans one file in memory without reading from disk, and `diffInventories()` compares two saved scans. JSON Schemas are exported as `test-inventory/schema/v1.json` and `test-inventory/schema/diff-v1.json`.
+`scanSource()` scans one file in memory without reading from disk, `diffInventories()` compares two saved scans, `diffGit()` compares git revisions directly, and `formatSarif()` / `formatDiffSarif()` produce SARIF 2.1.0 logs. JSON Schemas are exported as `test-inventory/schema/v1.json` and `test-inventory/schema/diff-v1.json`.
 
 **Requirements:** Node.js 22.12 or newer on Linux, macOS or Windows. Supports Playwright 1.31+, Vitest 1.0+, Jest 27.0+, Mocha 10.0+, Jasmine 3.0+, Cypress 10.0+, WebdriverIO 7.0+, node:test 22.0+ and Bun 1.2.23+.
 

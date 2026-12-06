@@ -13,6 +13,8 @@ const FILES = [
   'filter.ts',
   'diff.ts',
   'diff-markdown.ts',
+  'git-diff.ts',
+  'sarif.ts',
   'run-commands.ts',
 ];
 const src = path.resolve(import.meta.dirname, '../../src');

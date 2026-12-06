@@ -37,6 +37,11 @@ export interface ScanOptions {
    */
   testPackages?: string[];
   /**
+   * Custom assertion helper names recognized in test bodies as runtime assertions, such as `['assertOrderFilled']`,
+   * `['ordersPage.expectFilled']` or `['*.expectFilled']`.
+   */
+  assertionHelpers?: string[];
+  /**
    * Stops the scan when it aborts: the scan checks it before it starts and between files, and then rejects with the
    * signal's `reason`, as `fetch` does.
    */
@@ -63,6 +68,11 @@ export interface ScanSourceOptions {
    * `['@nuxt/test-utils/playwright']` or `['@fast-check/jest']`.
    */
   testPackages?: string[];
+  /**
+   * Custom assertion helper names recognized in test bodies as runtime assertions, such as `['assertOrderFilled']`,
+   * `['ordersPage.expectFilled']` or `['*.expectFilled']`.
+   */
+  assertionHelpers?: string[];
 }
 
 const FRAMEWORKS: readonly Framework[] = [

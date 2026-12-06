@@ -12,7 +12,22 @@ Save complete JSON scans from the base and head revisions of a project, then com
 ```sh
 test-inventory diff inventories/base.json inventories/head.json --pretty
 test-inventory diff inventories/base.json inventories/head.json --format markdown --output changes.md
+test-inventory diff inventories/base.json inventories/head.json --format sarif --output changes.sarif
 ```
+
+Or scan git revisions directly without saving intermediate JSON files or modifying your working tree:
+
+```sh
+# Compare origin/main against the current working tree
+test-inventory diff --git origin/main --format markdown
+
+# Compare two commits and write SARIF 2.1.0 findings
+test-inventory diff --git v1.0.0 HEAD --format sarif --output test-diff.sarif
+```
+
+`--git` reads the committed tree via `git ls-tree` and `git cat-file --batch` into a temporary directory outside the
+project (skipping symlinks and submodules) and deletes it when done. It accepts scan options such as `--pattern`,
+`--framework`, `--root`, `--ignore`, `--expand-cases`, `--test-package` and `--assertion-helper`.
 
 Use the same test-inventory version, framework, root, patterns, filters and `--expand-cases` setting for both scans.
 Save the scans before changing revisions. Do not use `--fields` or `--format jsonl`: the diff needs complete records.
@@ -81,7 +96,8 @@ matching the complete schema v1 format are refused. Complete records saved befor
 
 ## Library and schema
 
-Use `diffInventories(before, after)` and `formatDiffMarkdown(diff)` from the library. Neither mutates the inventories.
+Use `diffInventories(before, after)`, `diffGit(options)`, `formatDiffMarkdown(diff)` and `formatDiffSarif(diff)` from
+the library. Neither mutates the inventories.
 The [library reference](/guide/library#diffinventories) includes their types. The diff has its own schema, exported
 as `test-inventory/schema/diff-v1.json`; `schemaVersion: 1` in a diff refers to that format, not the inventory format.
 
