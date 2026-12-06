@@ -1,5 +1,36 @@
 # test-inventory
 
+## 0.14.0
+
+### Minor Changes
+
+- [#178](https://github.com/Huldoser/test-inventory/pull/178) [`69d25c2`](https://github.com/Huldoser/test-inventory/commit/69d25c2810619adc64f2d3193b615493d11f2d78) - Each test record now reports `assertionCount`, `weakAssertionCount` and `vacuousAssertionCount` across `expect()`,
+  `node:assert`, Chai `assert.*` and Cypress `.should()` / `.and()` calls, and `diffInventories()` reports
+  `assertionsWeakened` when a test loses all assertions, gains a vacuous assertion such as `expect(true).toBe(true)` or
+  `expect(x).toBe(x)`, or replaces specific assertions with weak checks such as `toBeDefined()` or `assert.ok(x)`.
+  Scans also accept `--test-package <name>` (`testPackages` in `scan()` and `scanSource()`) to read exports of wrapper
+  packages such as `@nuxt/test-utils/playwright` or `@fast-check/jest` as the scanned framework's test and assertion
+  functions.
+
+### Patch Changes
+
+- [#177](https://github.com/Huldoser/test-inventory/pull/177) [`2e4a880`](https://github.com/Huldoser/test-inventory/commit/2e4a88001bb00d9a3bd57ae77156495ac72667f1) - A Mocha 10 `spec` with braces that expand to several patterns, such as `test/{orders,fills}.spec.js`, or a one-letter
+  class such as `test/[o]rders.spec.js`, is now read as a glob, as Mocha 10 reads it. The scan read it as a path, as Mocha
+  11 and later do, and listed none of its files as run.
+
+- [#177](https://github.com/Huldoser/test-inventory/pull/177) [`2e4a880`](https://github.com/Huldoser/test-inventory/commit/2e4a88001bb00d9a3bd57ae77156495ac72667f1) - Mocha `spec` entries now follow the system the scan runs on, as Mocha does. On macOS and Windows, a path such as
+  `test/ORDERS.spec.js`, or the part of a glob without wildcards, such as `TEST/` in `TEST/*.spec.js`, finds a file in any
+  case, and from Mocha 11 the wildcards do too, so `test/[a-z]*.js` also lists `test/Orders.spec.js` as run there. On
+  Linux, nothing changes.
+
+- [#176](https://github.com/Huldoser/test-inventory/pull/176) [`782e3aa`](https://github.com/Huldoser/test-inventory/commit/782e3aa48f3bcb434d0f70cb2c4f960b0f7949a7) - WebdriverIO `exclude` entries, and a capability's `specs` and `exclude`, are now read as the project's WebdriverIO
+  version reads them. Before 8.29 every `exclude` entry is a glob, so `exclude: ['./test/specs/legacy/*.e2e.js', 'smoke']`
+  in WebdriverIO 7 leaves out the legacy specs, which the scan listed as run. A `*` makes an entry a glob from 8.43 on the
+  8 line and from 9.11, and an entry that names a suite is text before 9.23. A glob without a `/` matches a file's name
+  at any depth only from 8.14. A capability's `exclude` replaces the config's before 7.26, and applies only when the
+  config's leaves out nothing until 9.15. Before 8.31 a capability's `wdio:specs` and its `alwaysMatch` are not read, and
+  before 8.0 `rootDir` is not read.
+
 ## 0.13.2
 
 ### Patch Changes
