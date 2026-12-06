@@ -84,8 +84,13 @@ const NODE: Dialect = {
 export class NodeAdapter extends SuiteAdapter {
   readonly nestsTests = true;
 
-  constructor(parsed: ParsedFile, file: FileContext, readModule: ModuleReader | null) {
-    super(parsed, file, readModule, NODE, []);
+  constructor(
+    parsed: ParsedFile,
+    file: FileContext,
+    readModule: ModuleReader | null,
+    testPackages?: ReadonlySet<string>,
+  ) {
+    super(parsed, file, readModule, NODE, [], testPackages);
   }
 
   classify(call: CallExpression, context: CallContext): ApiCall | null {

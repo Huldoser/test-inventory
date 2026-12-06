@@ -213,6 +213,8 @@ export async function scan(options: ScanOptions): Promise<Inventory> {
   const ignore = checkStrings(checked.ignore, 'options.ignore', false);
   const comments = checkComments(checked.comments, 'options.comments');
   const expandCases = checkFlag(checked.expandCases, 'options.expandCases');
+  const testPackagesList = checkStrings(checked.testPackages, 'options.testPackages', false, 'package names');
+  const testPackages = testPackagesList.length > 0 ? new Set(testPackagesList) : undefined;
   const override = checkVersion(checked.frameworkVersion, 'options.frameworkVersion');
   const signal = checkSignal(checked.signal, 'options.signal');
   signal?.throwIfAborted();
@@ -256,7 +258,7 @@ export async function scan(options: ScanOptions): Promise<Inventory> {
     (file, preloaded) => {
       const cached = registering.get(file);
       if (cached && !preloaded) return cached;
-      const selection = playwrightSelection(readerFor(file)(file), rules, preloaded);
+      const selection = playwrightSelection(readerFor(file)(file), rules, preloaded, testPackages);
       if (!preloaded) registering.set(file, selection);
       return selection;
     },
@@ -346,6 +348,7 @@ export async function scan(options: ScanOptions): Promise<Inventory> {
       exports,
       runsWith,
       snapshotFiles: { ...snapshotFiles, moved: runsWith.moved },
+      testPackages,
     });
     if (result.usesGlobals) globalsFiles.push({ absolutePath, relativeFilePath });
     // A file without tests that no config runs, such as a source file a broad pattern matches, misses nothing.

@@ -488,6 +488,12 @@ export interface TestRecord {
   fixtures: string[];
   /** True for a recognized assertion call in the body, false for an inspected body free of calls, null when unknown. */
   hasAssertionCall: boolean | null;
+  /** Recognized assertion calls written in the body: `expect()`, `assert`, Chai `assert.*` and Cypress `.should()`. */
+  assertionCount: Count;
+  /** Non-vacuous recognized assertions that check only presence, truthiness or broad type, such as `toBeDefined()`. */
+  weakAssertionCount: Count;
+  /** Recognized assertions that always pass regardless of runtime behavior, such as `expect(true).toBe(true)` or `expect(x).toBe(x)`. */
+  vacuousAssertionCount: Count;
   /** Calls of `expect()`, `expect.soft()` and `expect.poll()` written in the body, each counted once. */
   expectCount: Count;
   /** Vitest `expect.assertions(n)` in the body. */
@@ -583,6 +589,7 @@ export type ChangeKind =
   | 'reEnabled'
   | 'stateChanged'
   | 'tagsChanged'
+  | 'assertionsWeakened'
   | 'metadataChanged';
 
 /** The evidence that two records identify the same test; null for an addition or removal. */

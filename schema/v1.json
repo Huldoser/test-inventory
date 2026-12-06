@@ -1234,6 +1234,21 @@
           ],
           "description": "True for a recognized assertion call in the body, false for an inspected body free of calls, null when unknown."
         },
+        "assertionCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Recognized assertion calls written in the body: `expect()`, `assert`, Chai `assert.*` and Cypress `.should()`."
+        },
+        "weakAssertionCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Non-vacuous recognized assertions that check only presence, truthiness or broad type, such as `toBeDefined()`."
+        },
+        "vacuousAssertionCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Recognized assertions that always pass regardless of runtime behavior, such as `expect(true).toBe(true)` or `expect(x).toBe(x)`."
+        },
         "expectCount": {
           "type": "integer",
           "minimum": 0,
@@ -1386,6 +1401,9 @@
         "repeatsConfigText",
         "fixtures",
         "hasAssertionCall",
+        "assertionCount",
+        "weakAssertionCount",
+        "vacuousAssertionCount",
         "expectCount",
         "expectedAssertions",
         "expectsAssertions",

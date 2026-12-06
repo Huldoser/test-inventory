@@ -164,14 +164,15 @@ builds its test object with a call the scan can't follow gets the error describe
 the framework itself. Any call with a title and a body leads the scan to the file, whatever the title is written as:
 `test(TITLES.fill, async ({ page }) => {})` is read even when no call in the file writes its title in place.
 
-Installed packages are not followed. When a call shaped like a test, outside any test or hook body, uses a name from
-an import that can't be followed, an `unresolved-test-import` error names the import and says where the chain of
-files ends: a file that is missing or can't be parsed, an installed package, or a file that doesn't export a test
-object. The tests that use it are missing. The error needs a name that reads like a test function, as in
-`brokerTest('routes to NASDAQ', ...)`, or a member such as `.describe` after it. With such a name, a call with a title
-and a body counts through any member, as in `it.effect('fills an order', ...)` on a test object that a package
-extends, and with a timeout after the body. Helpers shaped the same way, such as `waitForFill('AAPL', (order) => ...)`,
-are not reported. `scanSource()` reads no files, so it follows no imports.
+Installed packages are not followed unless named with `--test-package` (library: `testPackages`), which reads that
+package's exports as the scanned framework's test and assertion functions. Otherwise, when a call shaped like a test,
+outside any test or hook body, uses a name from an import that can't be followed, an `unresolved-test-import` error
+names the import and says where the chain of files ends: a file that is missing or can't be parsed, an installed
+package, or a file that doesn't export a test object. The tests that use it are missing. The error needs a name that
+reads like a test function, as in `brokerTest('routes to NASDAQ', ...)`, or a member such as `.describe` after it. With
+such a name, a call with a title and a body counts through any member, as in `it.effect('fills an order', ...)` on a
+test object that a package extends, and with a timeout after the body. Helpers shaped the same way, such as
+`waitForFill('AAPL', (order) => ...)`, are not reported. `scanSource()` reads no files, so it follows no imports.
 
 An alias explicitly configured with an unreadable replacement marks its imports as unfollowed, including bare package-like names. An unreadable alias entry or `find` in an array can match any import, so imports that reach it are marked unfollowed too. Supported setup files use config aliases too; your [framework guide](/frameworks/) lists their treatment.
 

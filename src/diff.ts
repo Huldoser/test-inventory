@@ -16,6 +16,7 @@ const KINDS: ChangeKind[] = [
   'reEnabled',
   'stateChanged',
   'tagsChanged',
+  'assertionsWeakened',
   'metadataChanged',
 ];
 const LOCATION = new Set([
@@ -81,7 +82,12 @@ function clones(inventory: Inventory): CloneGroup[] {
 function changed(before: TestRecord, after: TestRecord, hashesComparable: boolean): (keyof TestRecord)[] {
   return ([...new Set([...Object.keys(before), ...Object.keys(after)])] as (keyof TestRecord)[])
     .filter((key) => {
-      if (LOCATION.has(key) || (!hashesComparable && ['bodyHash', 'dependencyHash'].includes(key))) return false;
+      if (
+        LOCATION.has(key) ||
+        (!hashesComparable &&
+          ['bodyHash', 'dependencyHash', 'assertionCount', 'weakAssertionCount', 'vacuousAssertionCount'].includes(key))
+      )
+        return false;
       if (key === 'hasAssertionCall' && (before[key] === null || after[key] === null)) return false;
       if (key === 'tags') return stable([...before.tags].sort()) !== stable([...after.tags].sort());
       if (key === 'annotations' || key === 'steps') {
@@ -94,7 +100,22 @@ function changed(before: TestRecord, after: TestRecord, hashesComparable: boolea
     .sort();
 }
 
-function kindsOf(before: TestRecord, after: TestRecord, fields: (keyof TestRecord)[]): ChangeKind[] {
+function specificAssertions(test: TestRecord): number {
+  return test.assertionCount - test.weakAssertionCount - test.vacuousAssertionCount;
+}
+
+function assertionsWeakened(before: TestRecord, after: TestRecord): boolean {
+  if (before.assertionCount > 0 && after.assertionCount === 0) return true;
+  if (after.vacuousAssertionCount > before.vacuousAssertionCount) return true;
+  return after.weakAssertionCount > before.weakAssertionCount && specificAssertions(after) < specificAssertions(before);
+}
+
+function kindsOf(
+  before: TestRecord,
+  after: TestRecord,
+  fields: (keyof TestRecord)[],
+  hashesComparable: boolean,
+): ChangeKind[] {
   const kinds: ChangeKind[] = [];
   if (fields.includes('relativeFilePath')) kinds.push('moved');
   if (before.title !== after.title || stable(before.suitePath) !== stable(after.suitePath)) kinds.push('renamed');
@@ -112,6 +133,7 @@ function kindsOf(before: TestRecord, after: TestRecord, fields: (keyof TestRecor
   }
   if (fields.includes('state')) kinds.push('stateChanged');
   if (fields.includes('tags')) kinds.push('tagsChanged');
+  if (hashesComparable && assertionsWeakened(before, after)) kinds.push('assertionsWeakened');
   if (fields.some((field) => !CLASSIFIED.has(field))) kinds.push('metadataChanged');
   return kinds;
 }
@@ -160,7 +182,7 @@ export function diffInventories(before: Inventory, after: Inventory): InventoryD
   const changes: TestChange[] = [];
   for (const { before, after, match } of pairs) {
     const changedFields = changed(before, after, hashesComparable);
-    const kinds = kindsOf(before, after, changedFields);
+    const kinds = kindsOf(before, after, changedFields, hashesComparable);
     if (kinds.length === 0) summary.unchanged++;
     else {
       summary.changed++;

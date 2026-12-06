@@ -79,8 +79,13 @@ const CHAINS: Record<Kind, ReadonlySet<string>> = {
 const MODIFIERS = new Set(['only', 'skip', 'todo', 'concurrent', 'failing', 'each']);
 
 export class JestAdapter extends SuiteAdapter {
-  constructor(parsed: ParsedFile, file: FileContext, readModule: ModuleReader | null) {
-    super(parsed, file, readModule, JEST, MODIFIERS);
+  constructor(
+    parsed: ParsedFile,
+    file: FileContext,
+    readModule: ModuleReader | null,
+    testPackages?: ReadonlySet<string>,
+  ) {
+    super(parsed, file, readModule, JEST, MODIFIERS, testPackages);
     const { text: source } = parsed.source;
     let from = 0;
     for (const group of groups(source)) {

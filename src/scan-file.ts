@@ -57,6 +57,8 @@ export interface FileSettings {
   runsWith?: RunsWith;
   /** Reads the snapshot files tests compare against; none when one file's code is scanned. */
   snapshotFiles?: SnapshotFiles;
+  /** Additional package specifiers whose exports are read as this framework's test and assertion functions. */
+  testPackages?: ReadonlySet<string>;
 }
 
 export interface FileResult extends FileRecords {
@@ -71,18 +73,21 @@ const ADAPTERS: Record<
   Framework,
   (parsed: ParsedFile, file: FileContext, readModule: ModuleReader | null, settings: FileSettings) => Adapter
 > = {
-  playwright: (parsed, file, readModule) => new PlaywrightAdapter(parsed.program, file, readModule),
-  vitest: (parsed, file, readModule, settings) => new VitestAdapter(parsed, file, readModule, settings.titleThresholds),
-  jest: (parsed, file, readModule) => new JestAdapter(parsed, file, readModule),
-  mocha: (parsed, file, readModule, settings) => new MochaAdapter(parsed, file, readModule, settings.mochaInterface),
+  playwright: (parsed, file, readModule, settings) =>
+    new PlaywrightAdapter(parsed.program, file, readModule, settings.testPackages),
+  vitest: (parsed, file, readModule, settings) =>
+    new VitestAdapter(parsed, file, readModule, settings.titleThresholds, settings.testPackages),
+  jest: (parsed, file, readModule, settings) => new JestAdapter(parsed, file, readModule, settings.testPackages),
+  mocha: (parsed, file, readModule, settings) =>
+    new MochaAdapter(parsed, file, readModule, settings.mochaInterface, undefined, settings.testPackages),
   jasmine: (parsed, file, readModule) => new JasmineAdapter(parsed, file, readModule),
   cypress: (parsed, file, readModule) => new CypressAdapter(parsed, file, readModule),
   webdriverio: (parsed, file, readModule, settings) =>
     settings.webdriverioFramework === 'jasmine'
       ? new WebdriverIOJasmineAdapter(parsed, file, readModule)
-      : new WebdriverIOMochaAdapter(parsed, file, readModule, settings.mochaInterface),
-  node: (parsed, file, readModule) => new NodeAdapter(parsed, file, readModule),
-  bun: (parsed, file, readModule) => new BunAdapter(parsed, file, readModule),
+      : new WebdriverIOMochaAdapter(parsed, file, readModule, settings.mochaInterface, settings.testPackages),
+  node: (parsed, file, readModule, settings) => new NodeAdapter(parsed, file, readModule, settings.testPackages),
+  bun: (parsed, file, readModule, settings) => new BunAdapter(parsed, file, readModule, settings.testPackages),
 };
 
 /** A file read for the scan: the scanned file, or a module a helper function is imported from. */
@@ -116,6 +121,7 @@ export function playwrightSelection(
   module: ModuleSource | { reason: string },
   version: FileSettings['version'],
   preloaded?: Set<string>,
+  testPackages?: ReadonlySet<string>,
 ): PlaywrightSelection {
   const imports = new Set<string>();
   if ('reason' in module) return { imports, parsed: null, records: () => null };
@@ -129,6 +135,7 @@ export function playwrightSelection(
         readModule: module.readModule,
         comments: 'none',
         root: null,
+        testPackages,
         initializeModule: (name) => {
           imports.add(name);
           return !preloaded?.has(name);
@@ -183,6 +190,7 @@ export function scanFile(code: string | ParsedFile, relativeFilePath: string, se
         collectImports: settings.framework === 'playwright' && settings.readModule !== null,
         initializeModule: settings.initializeModule,
         playwright: settings.framework === 'playwright',
+        testPackages: settings.testPackages,
       },
     );
     const isTypeTest = settings.framework === 'vitest' && TYPE_TEST.test(relativeFilePath);

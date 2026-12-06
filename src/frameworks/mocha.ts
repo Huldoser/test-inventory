@@ -115,8 +115,9 @@ export class MochaAdapter extends SuiteAdapter {
     readModule: ModuleReader | null,
     ui: MochaInterface = 'bdd',
     runner: Dialect = dialect(ui),
+    testPackages?: ReadonlySet<string>,
   ) {
-    super(parsed, file, readModule, runner, MODIFIERS);
+    super(parsed, file, readModule, runner, MODIFIERS, testPackages);
   }
 
   private readonly methods = new Map<string, Map<string, FunctionNode>>();

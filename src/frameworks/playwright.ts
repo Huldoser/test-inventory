@@ -168,9 +168,16 @@ class PlaywrightBindings implements TestObjects {
   private readonly follow: FollowImport;
   /** The module's functions and the variables they may build test objects in; see `ModuleFunctions`. */
   private readonly functions: ModuleFunctions;
+  private readonly isSource: (source: string) => boolean;
 
-  constructor(program: Program, follow: FollowImport, isMismatched: (source: string) => boolean) {
-    this.imported = moduleImports(program, (source) => isPlaywrightSource(source) || isMismatched(source));
+  constructor(
+    program: Program,
+    follow: FollowImport,
+    isMismatched: (source: string) => boolean,
+    isSource: (source: string) => boolean = isPlaywrightSource,
+  ) {
+    this.isSource = isSource;
+    this.imported = moduleImports(program, (source) => isSource(source) || isMismatched(source));
     this.follow = follow;
     this.functions = new ModuleFunctions(program, this.imported, follow);
     for (const statement of program.body) {
@@ -181,7 +188,7 @@ class PlaywrightBindings implements TestObjects {
           problem('framework-mismatch', statement, `The file imports '${source}', but the scan is for Playwright.`),
         );
       }
-      if (!isPlaywrightSource(source)) continue;
+      if (!isSource(source)) continue;
       for (const specifier of statement.specifiers) {
         this.declarations.add(specifier);
         if (specifier.type === 'ImportNamespaceSpecifier') {
@@ -265,7 +272,7 @@ class PlaywrightBindings implements TestObjects {
   }
 
   reexports(source: string, imported: string, exported: Exported): boolean {
-    if (!isPlaywrightSource(source)) return this.follow(source, imported, exported);
+    if (!this.isSource(source)) return this.follow(source, imported, exported);
     return exported === 'test object' && (imported === 'test' || imported === 'default');
   }
 
@@ -280,7 +287,7 @@ class PlaywrightBindings implements TestObjects {
     const node = unwrap(expression);
     if (node.type === 'Identifier') return this.namespaces.has(node.name);
     const module = requiredModule(node);
-    return module !== null && isPlaywrightSource(module);
+    return module !== null && this.isSource(module);
   }
 
   private bind(declarator: VariableDeclarator): boolean {
@@ -336,15 +343,26 @@ export class PlaywrightAdapter implements Adapter {
   /** Playwright as followed modules are read, with the modules that are another runner's for this file's reader. */
   private readonly framework: Framework;
 
-  constructor(program: Program, file: FileContext, readModule: ModuleReader | null) {
+  constructor(
+    program: Program,
+    file: FileContext,
+    readModule: ModuleReader | null,
+    testPackages?: ReadonlySet<string>,
+  ) {
     this.file = file;
     this.readModule = readModule;
-    const isMismatched = mismatchedFor(MISMATCHED_SOURCES, readModule);
+    const isSource = testPackages?.size
+      ? (source: string) => isPlaywrightSource(source) || testPackages.has(source)
+      : isPlaywrightSource;
+    const mismatched = testPackages?.size
+      ? new Set([...MISMATCHED_SOURCES].filter((source) => !testPackages.has(source)))
+      : MISMATCHED_SOURCES;
+    const isMismatched = mismatchedFor(mismatched, readModule);
     this.framework = {
       name: 'Playwright',
-      isSource: isPlaywrightSource,
+      isSource,
       isMismatched,
-      testObjects: (followedProgram, follow) => new PlaywrightBindings(followedProgram, follow, isMismatched),
+      testObjects: (followedProgram, follow) => new PlaywrightBindings(followedProgram, follow, isMismatched, isSource),
     };
     // A test object the file builds from an imported one, as in `const test = base.extend({...})`, is followed
     // quietly: a call through the import itself is what reports an import that can't be followed.
@@ -359,9 +377,10 @@ export class PlaywrightAdapter implements Adapter {
         return followed.get(key) === true;
       },
       isMismatched,
+      isSource,
     );
     this.problems = [...this.bindings.mismatches];
-    this.imports = moduleImports(program, (source) => isPlaywrightSource(source) || isMismatched(source));
+    this.imports = moduleImports(program, (source) => isSource(source) || isMismatched(source));
   }
 
   classify(call: CallExpression, context: CallContext): ApiCall | null {

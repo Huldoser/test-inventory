@@ -26,8 +26,14 @@ export class WebdriverIOMochaAdapter extends MochaAdapter {
   protected override readonly refusedEffect =
     'WebdriverIO runs only the tests declared above it in the file, and none of the spec files after it in its worker';
 
-  constructor(parsed: ParsedFile, file: FileContext, readModule: ModuleReader | null, ui: MochaInterface = 'bdd') {
-    super(parsed, bundled(file, [12, 0], [10, 8]), readModule, ui);
+  constructor(
+    parsed: ParsedFile,
+    file: FileContext,
+    readModule: ModuleReader | null,
+    ui: MochaInterface = 'bdd',
+    testPackages?: ReadonlySet<string>,
+  ) {
+    super(parsed, bundled(file, [12, 0], [10, 8]), readModule, ui, undefined, testPackages);
   }
 
   override classify(call: CallExpression, context: CallContext): ApiCall | null {

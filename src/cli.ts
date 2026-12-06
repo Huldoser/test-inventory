@@ -42,6 +42,7 @@ Options:
   --framework-version <x.y.z>  apply the rules of this framework version instead of the one in the project
   --comments <mode>            comments above tests: all, non-active or none (default: non-active)
   --expand-cases               one record per case of a .each or .for table and per pass of a loop, with its title
+  --test-package <name>        treat exports of this package as this framework's test and assertion functions; can be repeated
   --state <state>              keep tests in this state, such as skip or fixme; can be repeated
   --tag <tag>                  keep tests with this tag, such as @smoke; can be repeated
   --grep <regex>               keep tests whose full name matches, ignoring case
@@ -75,6 +76,7 @@ const FLAGS: Record<string, string> = {
   'options.ignore': '--ignore',
   'options.frameworkVersion': '--framework-version',
   'options.comments': '--comments',
+  'options.testPackages': '--test-package',
   'filter.states': '--state',
   'filter.tags': '--tag',
   'filter.grep': '--grep',
@@ -222,6 +224,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
         'framework-version': { type: 'string' },
         comments: { type: 'string' },
         'expand-cases': { type: 'boolean' },
+        'test-package': { type: 'string', multiple: true },
         state: { type: 'string', multiple: true },
         tag: { type: 'string', multiple: true },
         grep: { type: 'string' },
@@ -290,6 +293,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
       frameworkVersion: values['framework-version'],
       comments: values.comments as 'all' | undefined,
       expandCases: values['expand-cases'],
+      testPackages: values['test-package'],
     });
     const filtered = filterInventory(inventory, filter);
     result = fields === undefined ? filtered : pickTestFields(filtered, fields);
