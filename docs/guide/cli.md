@@ -7,8 +7,9 @@ description: The test-inventory command, its options and exit codes, and how it 
 This page describes scan options, followed by file and version detection. For an unexpected result, use
 [troubleshooting](/guide/troubleshooting).
 
-To compare saved scans, use `test-inventory diff old.json new.json`. It takes `--format json` (default) or
-`--format markdown`, `--pretty` for JSON, and `--output` (`-o`). See [Compare inventories](/guide/diff).
+To compare saved scans or git revisions, use `test-inventory diff old.json new.json` or
+`test-inventory diff --git <baseRef> [headRef]`. It takes `--format json` (default), `--format markdown` or
+`--format sarif`, `--pretty` for JSON/SARIF, and `--output` (`-o`). See [Compare inventories](/guide/diff).
 
 ```sh
 test-inventory [glob...] [options]
@@ -33,28 +34,29 @@ A `config-value-unknown` error marks the result as incomplete; explicit globs ca
 See the configuration limits of [Playwright](/frameworks/playwright#configuration-and-limits) and
 [Vitest](/frameworks/vitest#configuration-and-limits).
 
-| Option                        | Meaning                                                                                                                                                                                                                              |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `--framework <name>`          | `playwright`, `vitest`, `jest`, `mocha`, `jasmine`, `cypress`, `webdriverio`, `node` or `bun`. One run reads one framework. Default: the one the project uses; see [framework](#framework).                                          |
-| `--root <dir>`                | The project root. Paths in the output are relative to it. Default: the current folder.                                                                                                                                               |
-| `--ignore <glob>`             | Leave out matching files. Can be given more than once.                                                                                                                                                                               |
-| `--framework-version <x.y.z>` | Apply the rules of this version instead of the one read from the project.                                                                                                                                                            |
-| `--comments <mode>`           | Which tests get the comment lines above them: `all`, `non-active` or `none`. Default: `non-active`.                                                                                                                                  |
-| `--expand-cases`              | One record per case of a `.each` or `.for` table and per pass of a loop whose values the scan can work out, each with the title the runner gives it and its `caseIndex`. Without it, a table or loop is one record with `caseCount`. |
-| `--test-package <name>`       | Treat exports of this package as this framework's test and assertion functions, such as `@nuxt/test-utils/playwright` or `@fast-check/jest`. Can be given more than once.                                                            |
-| `--state <state>`             | Keep tests in this state, such as `skip` or `fixme`. Can be given more than once.                                                                                                                                                    |
-| `--tag <tag>`                 | Keep tests with this tag, as the output writes it, such as `@smoke`. Can be given more than once.                                                                                                                                    |
-| `--grep <regex>`              | Keep tests whose `fullName` matches the regular expression, ignoring case.                                                                                                                                                           |
-| `--only`                      | Keep tests that use `.only`, or are inside a describe that does.                                                                                                                                                                     |
-| `--without-reason`            | Keep non-active tests without a reason, including expected failures and conditional states, but excluding `notLoaded`.                                                                                                               |
-| `--unconditional`             | Keep tests whose effective state has no condition. Use `--state skip --without-reason --unconditional` to find tests always skipped without a reason, including skips inherited from a suite.                                        |
-| `--related <file>`            | Keep tests a change to this file can affect; see [Tests a change can affect](#tests-a-change-can-affect). Can be given more than once; `-` reads files from standard input, one per line.                                            |
-| `--fields <keys>`             | Write only these keys of each test, separated by commas. `id` is always kept.                                                                                                                                                        |
-| `--format <format>`           | `json`, `jsonl` for one record per line, or `commands` for the command lines that run the tests kept; see [Commands that run the tests](#commands-that-run-the-tests). Default: `json`.                                              |
-| `-o, --output <file>`         | Write the output to a file instead of standard output. The file is replaced only once it is complete.                                                                                                                                |
-| `--pretty`                    | Indent the JSON with two spaces. Without it the JSON is on one line.                                                                                                                                                                 |
-| `-h, --help`                  | Show the help.                                                                                                                                                                                                                       |
-| `-v, --version`               | Show the version.                                                                                                                                                                                                                    |
+| Option                        | Meaning                                                                                                                                                                                                                                       |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--framework <name>`          | `playwright`, `vitest`, `jest`, `mocha`, `jasmine`, `cypress`, `webdriverio`, `node` or `bun`. One run reads one framework. Default: the one the project uses; see [framework](#framework).                                                   |
+| `--root <dir>`                | The project root. Paths in the output are relative to it. Default: the current folder.                                                                                                                                                        |
+| `--ignore <glob>`             | Leave out matching files. Can be given more than once.                                                                                                                                                                                        |
+| `--framework-version <x.y.z>` | Apply the rules of this version instead of the one read from the project.                                                                                                                                                                     |
+| `--comments <mode>`           | Which tests get the comment lines above them: `all`, `non-active` or `none`. Default: `non-active`.                                                                                                                                           |
+| `--expand-cases`              | One record per case of a `.each` or `.for` table and per pass of a loop whose values the scan can work out, each with the title the runner gives it and its `caseIndex`. Without it, a table or loop is one record with `caseCount`.          |
+| `--test-package <name>`       | Treat exports of this package as this framework's test and assertion functions, such as `@nuxt/test-utils/playwright` or `@fast-check/jest`. Can be given more than once.                                                                     |
+| `--assertion-helper <name>`   | Treat calls to this helper (`assertOrderFilled`, `ordersPage.expectFilled` or `*.expectFilled`) as runtime assertions so `assertionCount` and `hasAssertionCall` include them. Can be given more than once.                                   |
+| `--state <state>`             | Keep tests in this state, such as `skip` or `fixme`. Can be given more than once.                                                                                                                                                             |
+| `--tag <tag>`                 | Keep tests with this tag, as the output writes it, such as `@smoke`. Can be given more than once.                                                                                                                                             |
+| `--grep <regex>`              | Keep tests whose `fullName` matches the regular expression, ignoring case.                                                                                                                                                                    |
+| `--only`                      | Keep tests that use `.only`, or are inside a describe that does.                                                                                                                                                                              |
+| `--without-reason`            | Keep non-active tests without a reason, including expected failures and conditional states, but excluding `notLoaded`.                                                                                                                        |
+| `--unconditional`             | Keep tests whose effective state has no condition. Use `--state skip --without-reason --unconditional` to find tests always skipped without a reason, including skips inherited from a suite.                                                 |
+| `--related <file>`            | Keep tests a change to this file can affect; see [Tests a change can affect](#tests-a-change-can-affect). Can be given more than once; `-` reads files from standard input, one per line.                                                     |
+| `--fields <keys>`             | Write only these keys of each test, separated by commas. `id` is always kept.                                                                                                                                                                 |
+| `--format <format>`           | `json`, `jsonl` for one record per line, `commands` for the command lines that run the tests kept, or `sarif` for SARIF 2.1.0 findings; see [Commands that run the tests](#commands-that-run-the-tests) and [SARIF](#sarif). Default: `json`. |
+| `-o, --output <file>`         | Write the output to a file instead of standard output. The file is replaced only once it is complete.                                                                                                                                         |
+| `--pretty`                    | Indent the JSON with two spaces. Without it the JSON is on one line.                                                                                                                                                                          |
+| `-h, --help`                  | Show the help.                                                                                                                                                                                                                                |
+| `-v, --version`               | Show the version.                                                                                                                                                                                                                             |
 
 ## Filters
 
@@ -147,6 +149,14 @@ same commands from the [library](/guide/library#runcommands).
 `--format jsonl` writes the same inventory with one record on each line, which `grep`, `jq -c` and tools that read
 newline-delimited JSON, such as DuckDB, take one line at a time. Each line has a `type` key; the
 [output reference](/reference/output#json-lines) lists the line types.
+
+## SARIF
+
+`--format sarif` writes a [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html) JSON log
+compatible with GitHub Code Scanning and IDE SARIF viewers. On a scan, it reports focused (`.only`) tests, vacuous
+assertions, empty active tests, active tests without recognized assertions, uncollected test files (`file-not-run`), and
+scan errors. On `test-inventory diff`, `--format sarif` reports newly focused tests, newly skipped tests, removed tests,
+weakened assertions, and added vacuous, empty or assertionless tests. Combine with `--pretty` for indented output.
 
 ## Exit codes
 

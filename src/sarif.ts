@@ -1,0 +1,336 @@
+import type { InventoryDiff, TestChange } from './diff.ts';
+import type { Diagnostic, Inventory, TestRecord } from './types.ts';
+
+/** SARIF 2.1.0 severity level. */
+export type SarifLevel = 'error' | 'warning' | 'note';
+
+/** Rule entry inside a SARIF 2.1.0 tool driver. */
+export interface SarifRule {
+  id: string;
+  shortDescription: { text: string };
+  defaultConfiguration: { level: SarifLevel };
+}
+
+/** Source location inside a SARIF 2.1.0 result. */
+export interface SarifLocation {
+  physicalLocation: {
+    artifactLocation: { uri: string };
+    region?: { startLine: number; endLine?: number };
+  };
+}
+
+/** Finding reported in a SARIF 2.1.0 run. */
+export interface SarifResult {
+  ruleId: string;
+  level: SarifLevel;
+  message: { text: string };
+  locations: SarifLocation[];
+  partialFingerprints?: Record<string, string>;
+}
+
+/** SARIF 2.1.0 log object produced by `formatSarif()` and `formatDiffSarif()`. */
+export interface SarifLog {
+  $schema: 'https://json.schemastore.org/sarif-2.1.0.json';
+  version: '2.1.0';
+  runs: [
+    {
+      tool: {
+        driver: {
+          name: 'test-inventory';
+          version: string;
+          informationUri: 'https://huldoser.github.io/test-inventory/';
+          rules: SarifRule[];
+        };
+      };
+      results: SarifResult[];
+    },
+  ];
+}
+
+const SCAN_RULES: SarifRule[] = [
+  {
+    id: 'test-inventory/focused-test',
+    shortDescription: { text: 'Focused test (.only) can silently drop the rest of the suite.' },
+    defaultConfiguration: { level: 'error' },
+  },
+  {
+    id: 'test-inventory/vacuous-assertion',
+    shortDescription: { text: 'Test contains an assertion that always passes regardless of runtime behavior.' },
+    defaultConfiguration: { level: 'warning' },
+  },
+  {
+    id: 'test-inventory/empty-test',
+    shortDescription: { text: 'Active test callback has no statements.' },
+    defaultConfiguration: { level: 'warning' },
+  },
+  {
+    id: 'test-inventory/no-assertions',
+    shortDescription: { text: 'Active test callback has no recognized runtime assertions.' },
+    defaultConfiguration: { level: 'note' },
+  },
+  {
+    id: 'test-inventory/file-not-run',
+    shortDescription: { text: 'Test file is not collected by any runner configuration.' },
+    defaultConfiguration: { level: 'warning' },
+  },
+  {
+    id: 'test-inventory/scan-error',
+    shortDescription: { text: 'Scanner encountered an error that may hide tests.' },
+    defaultConfiguration: { level: 'error' },
+  },
+];
+
+const DIFF_RULES: SarifRule[] = [
+  {
+    id: 'test-inventory/diff-newly-focused',
+    shortDescription: { text: 'Test was newly marked focused (.only).' },
+    defaultConfiguration: { level: 'error' },
+  },
+  {
+    id: 'test-inventory/diff-newly-skipped',
+    shortDescription: { text: 'Test became skipped, fixme, todo or unconditionally skipped.' },
+    defaultConfiguration: { level: 'warning' },
+  },
+  {
+    id: 'test-inventory/diff-removed-test',
+    shortDescription: { text: 'Test was removed.' },
+    defaultConfiguration: { level: 'warning' },
+  },
+  {
+    id: 'test-inventory/diff-assertions-weakened',
+    shortDescription: {
+      text: 'Test lost assertions, added vacuous assertions or replaced specific assertions with weak ones.',
+    },
+    defaultConfiguration: { level: 'warning' },
+  },
+  {
+    id: 'test-inventory/diff-added-vacuous-assertion',
+    shortDescription: { text: 'Added test contains a vacuous assertion that always passes.' },
+    defaultConfiguration: { level: 'warning' },
+  },
+  {
+    id: 'test-inventory/diff-added-empty-test',
+    shortDescription: { text: 'Added active test callback has no statements.' },
+    defaultConfiguration: { level: 'warning' },
+  },
+  {
+    id: 'test-inventory/diff-added-no-assertions',
+    shortDescription: { text: 'Added active test callback has no recognized runtime assertions.' },
+    defaultConfiguration: { level: 'note' },
+  },
+];
+
+function testLocation(test: TestRecord): SarifLocation {
+  return {
+    physicalLocation: {
+      artifactLocation: { uri: test.relativeFilePath },
+      region: { startLine: test.lineStart, endLine: test.lineEnd },
+    },
+  };
+}
+
+function diagnosticLocation(diagnostic: Diagnostic): SarifLocation {
+  return {
+    physicalLocation: {
+      artifactLocation: { uri: diagnostic.relativeFilePath },
+      ...(diagnostic.lineStart !== null ? { region: { startLine: diagnostic.lineStart } } : {}),
+    },
+  };
+}
+
+function isEmptyActiveTest(test: TestRecord): boolean {
+  return test.state === 'active' && test.hasEmptyBody && !test.isTypeTest && !test.isBenchmark;
+}
+
+function isAssertionlessActiveTest(test: TestRecord): boolean {
+  return (
+    test.state === 'active' &&
+    !test.hasEmptyBody &&
+    test.assertionCount === 0 &&
+    test.hasAssertionCall === false &&
+    !test.isTypeTest &&
+    !test.isBenchmark
+  );
+}
+
+function testResult(ruleId: string, level: SarifLevel, text: string, test: TestRecord): SarifResult {
+  return {
+    ruleId,
+    level,
+    message: { text },
+    locations: [testLocation(test)],
+    partialFingerprints: { 'testInventoryId/v1': test.id },
+  };
+}
+
+function sarifLog(version: string, rules: SarifRule[], results: SarifResult[]): SarifLog {
+  return {
+    $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
+    version: '2.1.0',
+    runs: [
+      {
+        tool: {
+          driver: {
+            name: 'test-inventory',
+            version,
+            informationUri: 'https://huldoser.github.io/test-inventory/',
+            rules,
+          },
+        },
+        results,
+      },
+    ],
+  };
+}
+
+/** Formats static test quality findings and scan errors from an inventory as a SARIF 2.1.0 log. */
+export function formatSarif(inventory: Inventory): SarifLog {
+  const results: SarifResult[] = [];
+  for (const test of inventory.tests) {
+    if (test.isOnly) {
+      results.push(
+        testResult(
+          'test-inventory/focused-test',
+          'error',
+          `Focused test (.only) can drop the rest of the suite: ${test.fullName}`,
+          test,
+        ),
+      );
+    }
+    if (test.vacuousAssertionCount > 0) {
+      const noun = test.vacuousAssertionCount === 1 ? 'assertion' : 'assertions';
+      results.push(
+        testResult(
+          'test-inventory/vacuous-assertion',
+          'warning',
+          `Test has ${test.vacuousAssertionCount} vacuous ${noun} that always pass: ${test.fullName}`,
+          test,
+        ),
+      );
+    }
+    if (isEmptyActiveTest(test)) {
+      results.push(
+        testResult('test-inventory/empty-test', 'warning', `Active test has an empty body: ${test.fullName}`, test),
+      );
+    } else if (isAssertionlessActiveTest(test)) {
+      results.push(
+        testResult(
+          'test-inventory/no-assertions',
+          'note',
+          `Active test has no recognized assertions: ${test.fullName}`,
+          test,
+        ),
+      );
+    }
+  }
+  for (const diagnostic of inventory.diagnostics) {
+    if (diagnostic.code === 'file-not-run') {
+      results.push({
+        ruleId: 'test-inventory/file-not-run',
+        level: 'warning',
+        message: { text: diagnostic.message },
+        locations: [diagnosticLocation(diagnostic)],
+      });
+    } else if (diagnostic.level === 'error') {
+      results.push({
+        ruleId: 'test-inventory/scan-error',
+        level: 'error',
+        message: { text: diagnostic.message },
+        locations: [diagnosticLocation(diagnostic)],
+      });
+    }
+  }
+  return sarifLog(inventory.tool.version, SCAN_RULES, results);
+}
+
+function diffResultsFor(change: TestChange): SarifResult[] {
+  const out: SarifResult[] = [];
+  if (change.kinds.includes('removed')) {
+    const test = change.before as TestRecord;
+    out.push(testResult('test-inventory/diff-removed-test', 'warning', `Removed test: ${test.fullName}`, test));
+    return out;
+  }
+  const after = change.after as TestRecord;
+  if (change.kinds.includes('added')) {
+    if (after.isOnly) {
+      out.push(
+        testResult(
+          'test-inventory/diff-newly-focused',
+          'error',
+          `Added focused test (.only): ${after.fullName}`,
+          after,
+        ),
+      );
+    }
+    if (after.vacuousAssertionCount > 0) {
+      const noun = after.vacuousAssertionCount === 1 ? 'assertion' : 'assertions';
+      out.push(
+        testResult(
+          'test-inventory/diff-added-vacuous-assertion',
+          'warning',
+          `Added test has ${after.vacuousAssertionCount} vacuous ${noun}: ${after.fullName}`,
+          after,
+        ),
+      );
+    }
+    if (isEmptyActiveTest(after)) {
+      out.push(
+        testResult(
+          'test-inventory/diff-added-empty-test',
+          'warning',
+          `Added active test has an empty body: ${after.fullName}`,
+          after,
+        ),
+      );
+    } else if (isAssertionlessActiveTest(after)) {
+      out.push(
+        testResult(
+          'test-inventory/diff-added-no-assertions',
+          'note',
+          `Added active test has no recognized assertions: ${after.fullName}`,
+          after,
+        ),
+      );
+    }
+    return out;
+  }
+  const before = change.before as TestRecord;
+  if (!before.isOnly && after.isOnly) {
+    out.push(
+      testResult(
+        'test-inventory/diff-newly-focused',
+        'error',
+        `Test was newly marked focused (.only): ${after.fullName}`,
+        after,
+      ),
+    );
+  }
+  if (change.kinds.includes('newlySkipped')) {
+    const reason = after.reason ? ` (${after.reason})` : '';
+    out.push(
+      testResult(
+        'test-inventory/diff-newly-skipped',
+        'warning',
+        `Test became ${after.state}: ${after.fullName}${reason}`,
+        after,
+      ),
+    );
+  }
+  if (change.kinds.includes('assertionsWeakened')) {
+    out.push(
+      testResult(
+        'test-inventory/diff-assertions-weakened',
+        'warning',
+        `Test assertions were weakened (${before.assertionCount} -> ${after.assertionCount}, weak ${before.weakAssertionCount} -> ${after.weakAssertionCount}, vacuous ${before.vacuousAssertionCount} -> ${after.vacuousAssertionCount}): ${after.fullName}`,
+        after,
+      ),
+    );
+  }
+  return out;
+}
+
+/** Formats test regressions from an inventory diff as a SARIF 2.1.0 log. */
+export function formatDiffSarif(diff: InventoryDiff): SarifLog {
+  const results = diff.changes.flatMap(diffResultsFor);
+  return sarifLog(diff.tool.version, DIFF_RULES, results);
+}

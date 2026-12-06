@@ -59,6 +59,8 @@ export interface FileSettings {
   snapshotFiles?: SnapshotFiles;
   /** Additional package specifiers whose exports are read as this framework's test and assertion functions. */
   testPackages?: ReadonlySet<string>;
+  /** Custom assertion helper names recognized in test bodies as runtime assertions. */
+  assertionHelpers?: ReadonlySet<string>;
 }
 
 export interface FileResult extends FileRecords {
@@ -191,6 +193,7 @@ export function scanFile(code: string | ParsedFile, relativeFilePath: string, se
         initializeModule: settings.initializeModule,
         playwright: settings.framework === 'playwright',
         testPackages: settings.testPackages,
+        assertionHelpers: settings.assertionHelpers,
       },
     );
     const isTypeTest = settings.framework === 'vitest' && TYPE_TEST.test(relativeFilePath);

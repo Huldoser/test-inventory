@@ -392,12 +392,25 @@ function classifyAssertCall(
   return { count: 1, weak: WEAK_CHAI_METHODS.has(method) ? 1 : 0, vacuous: 0 };
 }
 
+function isCustomAssertionHelper(call: CallExpression, helpers?: ReadonlySet<string>): boolean {
+  if (!helpers) return false;
+  const callee = unwrap(call.callee);
+  const ref = pureRef(callee);
+  if (ref !== null && helpers.has(ref)) return true;
+  if (callee.type === 'MemberExpression') {
+    const prop = propertyName(callee);
+    if (prop !== null && helpers.has(`*.${prop}`)) return true;
+  }
+  return false;
+}
+
 /** Classifies a single CallExpression inside a test body for assertion counts, weak matchers and vacuous checks. */
 export function classifyAssertionCall(
   call: CallExpression,
   values: Values,
   scopes: readonly Node[],
   extraPackages?: ReadonlySet<string>,
+  assertionHelpers?: ReadonlySet<string>,
 ): AssertionClassification {
   if (call.optional) return NONE;
   const api = classifyTarget(call.callee, values, scopes, extraPackages);
@@ -411,7 +424,9 @@ export function classifyAssertionCall(
         : values.importedName((callee as IdentifierReference).name, scopes);
     return classifyAssertCall(method, call, values, scopes);
   }
-  if (isCypressAssertion(call, values, scopes)) return { count: 1, weak: 0, vacuous: 0 };
+  if (isCypressAssertion(call, values, scopes) || isCustomAssertionHelper(call, assertionHelpers)) {
+    return { count: 1, weak: 0, vacuous: 0 };
+  }
   return classifyExpectMatcher(call, values, scopes, extraPackages);
 }
 
@@ -421,6 +436,7 @@ export function bodyAssertion(
   values: Values,
   outer: readonly Node[],
   extraPackages?: ReadonlySet<string>,
+  assertionHelpers?: ReadonlySet<string>,
 ): boolean | null {
   const scopes = [...outer, fn];
 
@@ -441,7 +457,9 @@ export function bodyAssertion(
         const api = assertionTarget(node.callee, values, scopes, extraPackages);
         if (
           !node.optional &&
-          ((api !== null && api !== 'namespace' && api !== 'nodeNamespace') || isCypressAssertion(node, values, scopes))
+          ((api !== null && api !== 'namespace' && api !== 'nodeNamespace') ||
+            isCypressAssertion(node, values, scopes) ||
+            isCustomAssertionHelper(node, assertionHelpers))
         ) {
           return true;
         }

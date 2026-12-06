@@ -31,6 +31,12 @@ export function scanSource(options: ScanSourceOptions): Inventory {
   const comments = checkComments(checked.comments, 'options.comments');
   const expandCases = checkFlag(checked.expandCases, 'options.expandCases');
   const testPackages = checkStrings(checked.testPackages, 'options.testPackages', false, 'package names');
+  const assertionHelpers = checkStrings(
+    checked.assertionHelpers,
+    'options.assertionHelpers',
+    false,
+    'assertion helper names',
+  );
   const result = scanFile(checked.code, relativeFilePath, {
     framework,
     version: majorMinor(frameworkVersion),
@@ -38,6 +44,7 @@ export function scanSource(options: ScanSourceOptions): Inventory {
     comments,
     expandCases,
     testPackages: testPackages.length > 0 ? new Set(testPackages) : undefined,
+    assertionHelpers: assertionHelpers.length > 0 ? new Set(assertionHelpers) : undefined,
     readModule: null,
     root: null,
   });

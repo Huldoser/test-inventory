@@ -129,6 +129,27 @@ Formats a diff as a Markdown summary and table. Titles and paths are escaped as 
 
 <!-- types: formatDiffMarkdown -->
 
+## diffGit
+
+Scans a git revision (`baseRef`) and compares it against the current working tree or another git revision (`headRef`)
+without modifying the repository. Returns the resolved commit SHAs alongside the `InventoryDiff`.
+
+<!-- types: diffGit, GitDiffOptions, GitDiffResult -->
+
+```ts
+import { diffGit, formatDiffMarkdown } from 'test-inventory';
+
+const { baseCommit, diff } = await diffGit({ baseRef: 'origin/main', framework: 'playwright' });
+console.log(baseCommit, formatDiffMarkdown(diff));
+```
+
+## formatSarif and formatDiffSarif
+
+Formats static scan findings (`formatSarif`) or diff regressions (`formatDiffSarif`) as a SARIF 2.1.0 JSON object ready
+for GitHub Code Scanning or IDE SARIF viewers.
+
+<!-- types: formatSarif, formatDiffSarif, SarifLog, SarifRule, SarifResult, SarifLocation, SarifLevel -->
+
 ## Inventory
 
 Both scan functions return an inventory, the object the command line writes as JSON. The

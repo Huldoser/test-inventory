@@ -56,7 +56,7 @@ describe('run', () => {
 
   it.each([
     [['diff'], 'pass two inventory files'],
-    [['diff', 'before.json', 'after.json', '--format', 'jsonl'], '--format must be json or markdown'],
+    [['diff', 'before.json', 'after.json', '--format', 'jsonl'], '--format must be json, markdown or sarif'],
     [['diff', 'before.json', 'after.json', '--format', 'markdown', '--pretty'], '--pretty indents JSON'],
     [['diff', '--unknown'], 'Unknown option'],
     [['diff', 'missing.json', 'after.json'], 'could not read missing.json'],
@@ -293,7 +293,7 @@ test.describe('orders', () => {
       ['tests', '--framework', 'vitest', '--root', 'missing'],
       /^--root must be a directory, and .*missing is not one\.$/,
     ],
-    [['tests', '--framework', 'vitest', '--format', 'xml'], '--format must be json, jsonl or commands.'],
+    [['tests', '--framework', 'vitest', '--format', 'xml'], '--format must be json, jsonl, commands or sarif.'],
     [
       ['tests', '--framework', 'vitest', '--format', 'commands', '--pretty'],
       '--pretty indents JSON, so it does not go with --format commands.',

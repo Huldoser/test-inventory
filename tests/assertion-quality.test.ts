@@ -385,3 +385,90 @@ describe('testPackages option and --test-package CLI flag', () => {
     ).rejects.toThrow(TypeError);
   });
 });
+
+describe('custom assertion helpers (--assertion-helper)', () => {
+  it('recognizes bare identifiers, exact member chains and *.method wildcards in scanSource', () => {
+    const code = `
+      import { test } from 'vitest';
+      test('verifies order execution through custom helpers', async () => {
+        assertOrderFilled(order);
+        ordersPage.expectFilled(order);
+        getAlertsPage().expectBanner('Order filled');
+        ordersPage[dynamicMethod]();
+        assertOrderFilled?.(order);
+        unrelatedHelper(order);
+      });
+    `;
+    const withoutHelpers = scanSource({
+      code,
+      relativeFilePath: 'tests/orders.test.ts',
+      framework: 'vitest',
+    });
+    expect(withoutHelpers.tests[0].assertionCount).toBe(0);
+    expect(withoutHelpers.tests[0].hasAssertionCall).toBeNull();
+
+    const withHelpers = scanSource({
+      code,
+      relativeFilePath: 'tests/orders.test.ts',
+      framework: 'vitest',
+      assertionHelpers: ['assertOrderFilled', 'ordersPage.expectFilled', '*.expectBanner'],
+    });
+    expectValidInventory(withHelpers);
+    expect(withHelpers.tests[0].assertionCount).toBe(3);
+    expect(withHelpers.tests[0].weakAssertionCount).toBe(0);
+    expect(withHelpers.tests[0].vacuousAssertionCount).toBe(0);
+    expect(withHelpers.tests[0].hasAssertionCall).toBe(true);
+  });
+
+  it('supports assertionHelpers in scan(), CLI --assertion-helper and rejects empty values', async () => {
+    const root = makeTempProject();
+    mkdirSync(path.join(root, 'tests'), { recursive: true });
+    writeFileSync(
+      path.join(root, 'tests/fills.test.ts'),
+      `import { test } from 'vitest';\ntest('fills market order', () => {\n  assertOrderFilled('AAPL', 10);\n});\n`,
+    );
+
+    const inventory = await scan({
+      root,
+      framework: 'vitest',
+      patterns: ['tests/*.test.ts'],
+      assertionHelpers: ['assertOrderFilled'],
+    });
+    expect(inventory.tests[0].assertionCount).toBe(1);
+    expect(inventory.tests[0].hasAssertionCall).toBe(true);
+
+    let out = '';
+    let err = '';
+    const capture = (target: 'out' | 'err') =>
+      new Writable({
+        write(chunk, _encoding, cb) {
+          if (target === 'out') out += String(chunk);
+          else err += String(chunk);
+          cb();
+        },
+      });
+    const code = await run(
+      ['tests/*.test.ts', '--root', root, '--framework', 'vitest', '--assertion-helper', 'assertOrderFilled'],
+      { stdout: capture('out'), stderr: capture('err'), cwd: root },
+    );
+    expect(code).toBe(0);
+    expect(err).toBe('');
+    const parsed = JSON.parse(out) as { tests: TestRecord[] };
+    expect(parsed.tests[0].assertionCount).toBe(1);
+    expect(parsed.tests[0].hasAssertionCall).toBe(true);
+
+    let badErr = '';
+    const badCode = await run(['tests/*.test.ts', '--root', root, '--framework', 'vitest', '--assertion-helper', ''], {
+      stdout: capture('out'),
+      stderr: new Writable({
+        write(chunk, _encoding, cb) {
+          badErr += String(chunk);
+          cb();
+        },
+      }),
+      cwd: root,
+    });
+    expect(badCode).toBe(2);
+    expect(badErr).toContain('--assertion-helper must be an array of assertion helper names.');
+  });
+});

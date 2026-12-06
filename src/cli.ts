@@ -14,6 +14,8 @@ import type { Framework, TestRecord, TestState } from './types.ts';
 import { toolVersion } from './version.ts';
 import { diffInventories } from './diff.ts';
 import { formatDiffMarkdown } from './diff-markdown.ts';
+import { diffGit } from './git-diff.ts';
+import { formatDiffSarif, formatSarif } from './sarif.ts';
 import type { Inventory } from './types.ts';
 
 type OutputStream = Pick<Writable, keyof NodeJS.EventEmitter | 'errored' | 'write'>;
@@ -28,7 +30,8 @@ export interface Io {
 }
 
 export const HELP = `Usage: test-inventory [glob...] [options]
-       test-inventory diff old.json new.json [--format json|markdown] [--pretty] [--output file]
+       test-inventory diff old.json new.json [--format json|markdown|sarif] [--pretty] [--output file]
+       test-inventory diff --git <baseRef> [headRef] [scan options] [--format json|markdown|sarif] [--pretty] [--output file]
 
 Lists the tests in the matching files as JSON, read from the source code without running them. Without globs, the
 test files are those the runner's configs in the root and the folders below it run, or for node:test and Bun those
@@ -43,6 +46,7 @@ Options:
   --comments <mode>            comments above tests: all, non-active or none (default: non-active)
   --expand-cases               one record per case of a .each or .for table and per pass of a loop, with its title
   --test-package <name>        treat exports of this package as this framework's test and assertion functions; can be repeated
+  --assertion-helper <name>    treat calls to this helper (name, obj.method or *.method) as runtime assertions; can be repeated
   --state <state>              keep tests in this state, such as skip or fixme; can be repeated
   --tag <tag>                  keep tests with this tag, such as @smoke; can be repeated
   --grep <regex>               keep tests whose full name matches, ignoring case
@@ -52,8 +56,8 @@ Options:
   --related <file>             keep tests a change to this file can affect; can be repeated; - reads files, one per
                                line, from standard input, as git diff --name-only writes them
   --fields <keys>              write only these keys of each test, separated by commas; id is always kept
-  --format <format>            json, jsonl, one record per line, or commands, a command line for each config that runs
-                               the tests kept (default: json)
+  --format <format>            json, jsonl (one record per line), commands (a command line per config) or sarif
+                               (SARIF 2.1.0 findings) (default: json)
   -o, --output <file>          write to a file instead of standard output
   --pretty                     indent the JSON
   -h, --help                   show this help
@@ -66,6 +70,7 @@ Examples:
   test-inventory "tests/**/*.spec.ts" --framework playwright --output inventory.json
   test-inventory "tests/**/*.spec.ts" --framework playwright --state skip --fields fullName,reason
   git diff --name-only main | test-inventory --related - --format commands
+  test-inventory diff --git origin/main --format markdown
 `;
 
 /** CLI names for the option names in the library's errors. */
@@ -77,6 +82,9 @@ const FLAGS: Record<string, string> = {
   'options.frameworkVersion': '--framework-version',
   'options.comments': '--comments',
   'options.testPackages': '--test-package',
+  'options.assertionHelpers': '--assertion-helper',
+  'options.baseRef': '--git',
+  'options.headRef': '--git',
   'filter.states': '--state',
   'filter.tags': '--tag',
   'filter.grep': '--grep',
@@ -84,7 +92,7 @@ const FLAGS: Record<string, string> = {
   fields: '--fields',
 };
 
-const FORMATS = ['json', 'jsonl', 'commands'];
+const FORMATS = ['json', 'jsonl', 'commands', 'sarif'];
 
 async function writeTo(stream: OutputStream, chunk: string): Promise<void> {
   if (stream.errored) throw stream.errored;
@@ -143,6 +151,16 @@ async function runDiff(argv: string[], io: Io): Promise<number> {
       allowPositionals: true,
       strict: true,
       options: {
+        git: { type: 'boolean' },
+        pattern: { type: 'string', multiple: true },
+        framework: { type: 'string' },
+        root: { type: 'string' },
+        ignore: { type: 'string', multiple: true },
+        'framework-version': { type: 'string' },
+        comments: { type: 'string' },
+        'expand-cases': { type: 'boolean' },
+        'test-package': { type: 'string', multiple: true },
+        'assertion-helper': { type: 'string', multiple: true },
         format: { type: 'string' },
         pretty: { type: 'boolean' },
         output: { type: 'string', short: 'o' },
@@ -155,34 +173,76 @@ async function runDiff(argv: string[], io: Io): Promise<number> {
   const { values, positionals } = parsed;
   if (values.help) {
     io.stdout.write(
-      'Usage: test-inventory diff old.json new.json [--format json|markdown] [--pretty] [--output file]\n\nCompares complete JSON inventories. Use the same tool version, framework, root, filters and case expansion for both scans.\n',
+      `Usage: test-inventory diff old.json new.json [--format json|markdown|sarif] [--pretty] [--output file]
+       test-inventory diff --git <baseRef> [headRef] [--pattern <glob>] [--framework <name>] [--root <dir>] [--format json|markdown|sarif] [--pretty] [--output file]
+
+Compares complete JSON inventories, or scans git revisions directly with --git (comparing <baseRef> against the working tree, or against [headRef]).
+`,
     );
     return FINISHED;
   }
-  if (positionals.length !== 2) return fail('pass two inventory files: old.json new.json.');
   const format = values.format ?? 'json';
-  if (!['json', 'markdown'].includes(format)) return fail('--format must be json or markdown.');
+  if (!['json', 'markdown', 'sarif'].includes(format)) return fail('--format must be json, markdown or sarif.');
   if (format === 'markdown' && values.pretty)
     return fail('--pretty indents JSON, so it does not go with --format markdown.');
+  const hasScanOption =
+    values.pattern !== undefined ||
+    values.framework !== undefined ||
+    values.root !== undefined ||
+    values.ignore !== undefined ||
+    values['framework-version'] !== undefined ||
+    values.comments !== undefined ||
+    values['expand-cases'] !== undefined ||
+    values['test-package'] !== undefined ||
+    values['assertion-helper'] !== undefined;
   let result;
-  try {
-    const inputs: Inventory[] = [];
-    for (const file of positionals) {
-      let content: string;
-      try {
-        content = await readFile(path.resolve(io.cwd, file), 'utf8');
-      } catch (error) {
-        return fail(`could not read ${file}: ${readFailure(error)}.`);
-      }
-      try {
-        inputs.push(JSON.parse(content) as Inventory);
-      } catch {
-        return fail(`${file} is not a JSON inventory. Save a scan without --format jsonl.`);
-      }
+  if (values.git) {
+    if (positionals.length < 1 || positionals.length > 2) {
+      return fail('pass a base git ref, and optionally a head git ref: --git <baseRef> [headRef].');
     }
-    result = diffInventories(inputs[0], inputs[1]);
-  } catch (error) {
-    return fail((error as Error).message);
+    try {
+      const gitResult = await diffGit({
+        baseRef: positionals[0],
+        headRef: positionals[1],
+        patterns: values.pattern,
+        framework: values.framework as Framework | undefined,
+        root: path.resolve(io.cwd, values.root ?? '.'),
+        ignore: values.ignore ?? [],
+        frameworkVersion: values['framework-version'],
+        comments: values.comments as 'all' | undefined,
+        expandCases: values['expand-cases'],
+        testPackages: values['test-package'],
+        assertionHelpers: values['assertion-helper'],
+      });
+      result = gitResult.diff;
+    } catch (error) {
+      if (error instanceof OptionsError) {
+        return fail(error.message.replace(/^[\w.]+/, (name) => FLAGS[name]));
+      }
+      return fail((error as Error).message);
+    }
+  } else {
+    if (hasScanOption) return fail('scan options such as --framework and --root require --git.');
+    if (positionals.length !== 2) return fail('pass two inventory files: old.json new.json.');
+    try {
+      const inputs: Inventory[] = [];
+      for (const file of positionals) {
+        let content: string;
+        try {
+          content = await readFile(path.resolve(io.cwd, file), 'utf8');
+        } catch (error) {
+          return fail(`could not read ${file}: ${readFailure(error)}.`);
+        }
+        try {
+          inputs.push(JSON.parse(content) as Inventory);
+        } catch {
+          return fail(`${file} is not a JSON inventory. Save a scan without --format jsonl.`);
+        }
+      }
+      result = diffInventories(inputs[0], inputs[1]);
+    } catch (error) {
+      return fail((error as Error).message);
+    }
   }
   const quiet = () => undefined;
   io.stdout.on('error', quiet);
@@ -192,7 +252,9 @@ async function runDiff(argv: string[], io: Io): Promise<number> {
         output,
         format === 'markdown'
           ? formatDiffMarkdown(result)
-          : `${JSON.stringify(result, null, values.pretty ? 2 : undefined)}\n`,
+          : format === 'sarif'
+            ? `${JSON.stringify(formatDiffSarif(result), null, values.pretty ? 2 : undefined)}\n`
+            : `${JSON.stringify(result, null, values.pretty ? 2 : undefined)}\n`,
       ),
     );
   } catch (error) {
@@ -225,6 +287,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
         comments: { type: 'string' },
         'expand-cases': { type: 'boolean' },
         'test-package': { type: 'string', multiple: true },
+        'assertion-helper': { type: 'string', multiple: true },
         state: { type: 'string', multiple: true },
         tag: { type: 'string', multiple: true },
         grep: { type: 'string' },
@@ -253,11 +316,11 @@ export async function run(argv: string[], io: Io): Promise<number> {
     return FINISHED;
   }
   const format = values.format ?? 'json';
-  if (!FORMATS.includes(format)) return fail('--format must be json, jsonl or commands.');
-  if (format !== 'json' && values.pretty)
+  if (!FORMATS.includes(format)) return fail('--format must be json, jsonl, commands or sarif.');
+  if (!['json', 'sarif'].includes(format) && values.pretty)
     return fail(`--pretty indents JSON, so it does not go with --format ${format}.`);
-  if (format === 'commands' && values.fields !== undefined) {
-    return fail('--fields picks keys of the JSON records, so it does not go with --format commands.');
+  if ((format === 'commands' || format === 'sarif') && values.fields !== undefined) {
+    return fail(`--fields picks keys of the JSON records, so it does not go with --format ${format}.`);
   }
   const filter: InventoryFilter = {
     states: values.state as TestState[] | undefined,
@@ -294,6 +357,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
       comments: values.comments as 'all' | undefined,
       expandCases: values['expand-cases'],
       testPackages: values['test-package'],
+      assertionHelpers: values['assertion-helper'],
     });
     const filtered = filterInventory(inventory, filter);
     result = fields === undefined ? filtered : pickTestFields(filtered, fields);
@@ -323,6 +387,8 @@ export async function run(argv: string[], io: Io): Promise<number> {
         }
       } else if (format === 'jsonl') {
         await writeInventoryLines(result, write);
+      } else if (format === 'sarif') {
+        await write(`${JSON.stringify(formatSarif(result as Inventory), null, values.pretty ? 2 : undefined)}\n`);
       } else {
         await writeInventory(result, values.pretty === true, write);
         await write('\n');
