@@ -351,6 +351,17 @@ function isOwnModule(dialect: Dialect, source: string | null): boolean {
   return source !== null && (source === dialect.source || (dialect.aliases?.has(source) ?? false));
 }
 
+function withTestPackages(dialect: Dialect, testPackages?: ReadonlySet<string>): Dialect {
+  if (!testPackages || testPackages.size === 0) return dialect;
+  const aliases = new Set([...(dialect.aliases ?? []), ...testPackages]);
+  const mismatched = new Set([...dialect.mismatched].filter((source) => !testPackages.has(source)));
+  const isModule =
+    dialect.required === null
+      ? (expression: Expression) => dialect.isModule(expression) || testPackages.has(requiredModule(expression) ?? '')
+      : dialect.isModule;
+  return { ...dialect, aliases, mismatched, isModule };
+}
+
 /** Where a chain's names are looked up. */
 export type Lookup = Pick<CallContext, 'scopes' | 'inBody' | 'returnsOf'>;
 
@@ -386,7 +397,9 @@ export abstract class SuiteAdapter implements Adapter {
     readModule: ModuleReader | null,
     dialect: Dialect,
     testMembers: Iterable<string>,
+    testPackages?: ReadonlySet<string>,
   ) {
+    dialect = withTestPackages(dialect, testPackages);
     this.file = file;
     this.readModule = readModule;
     this.dialect = dialect;

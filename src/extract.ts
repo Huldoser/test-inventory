@@ -1,4 +1,4 @@
-import { bodyAssertion } from './assertion-call.ts';
+import { bodyAssertion, classifyAssertionCall } from './assertion-call.ts';
 import { isBuiltin } from 'node:module';
 import { visitorKeys } from 'oxc-parser';
 import type {
@@ -144,6 +144,9 @@ export interface PendingTest {
   run: RunSettings;
   fixedWaits: FixedWaits;
   hasAssertionCall: boolean | null;
+  assertionCount: number;
+  weakAssertionCount: number;
+  vacuousAssertionCount: number;
   expectCount: number;
   expectedAssertions: number | null;
   expectsAssertions: boolean;
@@ -171,6 +174,8 @@ export interface ExtractOptions {
   expandCases: boolean;
   /** Vitest's `[major, minor]`, whose rules give each case its title; null for the newest rules. */
   version: readonly [number, number] | null;
+  /** Additional package specifiers whose exports count as test and assertion functions. */
+  testPackages?: ReadonlySet<string>;
 }
 
 /** Reads a module a helper is imported from as a frame; null when it can't be parsed. */
@@ -2385,6 +2390,10 @@ class Walker {
    * `expect.hasAssertions()`.
    */
   private expectCall(call: CallExpression, test: PendingTest): void {
+    const classified = classifyAssertionCall(call, this.frame.values, this.scopes, this.options.testPackages);
+    test.assertionCount += classified.count;
+    test.weakAssertionCount += classified.weak;
+    test.vacuousAssertionCount += classified.vacuous;
     const callee = unwrap(call.callee);
     const [root, member] =
       callee.type === 'MemberExpression' ? [unwrap(callee.object), propertyName(callee)] : [callee, 'call'];
@@ -2674,6 +2683,9 @@ class Walker {
       run: {},
       fixedWaits: noWaits(),
       hasAssertionCall: null,
+      assertionCount: 0,
+      weakAssertionCount: 0,
+      vacuousAssertionCount: 0,
       expectCount: 0,
       expectedAssertions: null,
       expectsAssertions: false,
@@ -2688,7 +2700,7 @@ class Walker {
     this.countWaits(call, declaration.hashed, test.fixedWaits, false);
     this.withDeclarationBody(declaration, call, (body) => {
       if (declaration.fn || !call.arguments.some((argument) => wrappedFunction(argument) === body))
-        test.hasAssertionCall = bodyAssertion(body, this.frame.values, this.scopes);
+        test.hasAssertionCall = bodyAssertion(body, this.frame.values, this.scopes, this.options.testPackages);
       this.withCase(body, args, () => {
         this.visitCallback(body, {
           ...context,

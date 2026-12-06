@@ -5,6 +5,7 @@ import {
   checkFramework,
   checkObject,
   checkString,
+  checkStrings,
   checkVersion,
   invalid,
   majorMinor,
@@ -29,12 +30,14 @@ export function scanSource(options: ScanSourceOptions): Inventory {
   const frameworkVersion = checkVersion(checked.frameworkVersion, 'options.frameworkVersion');
   const comments = checkComments(checked.comments, 'options.comments');
   const expandCases = checkFlag(checked.expandCases, 'options.expandCases');
+  const testPackages = checkStrings(checked.testPackages, 'options.testPackages', false, 'package names');
   const result = scanFile(checked.code, relativeFilePath, {
     framework,
     version: majorMinor(frameworkVersion),
     patch: patchVersion(frameworkVersion),
     comments,
     expandCases,
+    testPackages: testPackages.length > 0 ? new Set(testPackages) : undefined,
     readModule: null,
     root: null,
   });

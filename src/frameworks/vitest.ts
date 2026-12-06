@@ -213,8 +213,9 @@ export class VitestAdapter extends SuiteAdapter {
     file: FileContext,
     readModule: ModuleReader | null,
     titleThresholds: readonly (number | null)[] = [40],
+    testPackages?: ReadonlySet<string>,
   ) {
-    super(parsed, file, readModule, VITEST, TEST_MEMBERS);
+    super(parsed, file, readModule, VITEST, TEST_MEMBERS, testPackages);
     this.titleThresholds = titleThresholds;
     if (atLeast(file.version, 5, 0)) {
       for (const call of nestedHoistedCalls(parsed.program)) {

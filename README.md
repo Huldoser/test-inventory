@@ -34,7 +34,7 @@ git diff --name-only origin/main... | npx test-inventory --related - --format co
 npx playwright test tests/orders/limit-orders.spec.ts tests/orders/market-orders.spec.ts tests/orders/order-lifecycle.spec.ts tests/portfolio.spec.ts --config playwright.config.ts --project chromium webkit
 ```
 
-Compare two saved scans to track additions, removals, renames, moves and newly skipped tests:
+Compare two saved scans to catch additions, removals, renames, moves, newly skipped tests and weakened or vacuous assertions:
 
 ```sh
 npx test-inventory diff base.json head.json --format markdown

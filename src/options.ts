@@ -32,6 +32,11 @@ export interface ScanOptions {
    */
   expandCases?: boolean;
   /**
+   * Additional package specifiers whose exports are read as this framework's test and assertion functions, such as
+   * `['@nuxt/test-utils/playwright']` or `['@fast-check/jest']`.
+   */
+  testPackages?: string[];
+  /**
    * Stops the scan when it aborts: the scan checks it before it starts and between files, and then rejects with the
    * signal's `reason`, as `fetch` does.
    */
@@ -53,6 +58,11 @@ export interface ScanSourceOptions {
    * out, each with the title the runner gives it. Defaults to `false`: one record per declaration.
    */
   expandCases?: boolean;
+  /**
+   * Additional package specifiers whose exports are read as this framework's test and assertion functions, such as
+   * `['@nuxt/test-utils/playwright']` or `['@fast-check/jest']`.
+   */
+  testPackages?: string[];
 }
 
 const FRAMEWORKS: readonly Framework[] = [
@@ -119,14 +129,14 @@ export function checkString(value: unknown, option: string): string {
   return value;
 }
 
-export function checkStrings(value: unknown, option: string, required: boolean): string[] {
+export function checkStrings(value: unknown, option: string, required: boolean, kind = 'glob patterns'): string[] {
   if (value === undefined && !required) return [];
   if (
     !Array.isArray(value) ||
     (required && value.length === 0) ||
     !value.every((item) => typeof item === 'string' && item !== '')
   ) {
-    throw invalid(option, required ? 'a non-empty array of glob patterns' : 'an array of glob patterns');
+    throw invalid(option, required ? `a non-empty array of ${kind}` : `an array of ${kind}`);
   }
   return value as string[];
 }

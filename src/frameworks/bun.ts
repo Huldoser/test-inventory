@@ -77,8 +77,13 @@ const BUN: Dialect = {
  * it likes; options go second or third.
  */
 export class BunAdapter extends SuiteAdapter {
-  constructor(parsed: ParsedFile, file: FileContext, readModule: ModuleReader | null) {
-    super(parsed, file, readModule, BUN, MODIFIERS);
+  constructor(
+    parsed: ParsedFile,
+    file: FileContext,
+    readModule: ModuleReader | null,
+    testPackages?: ReadonlySet<string>,
+  ) {
+    super(parsed, file, readModule, BUN, MODIFIERS, testPackages);
   }
 
   classify(call: CallExpression, context: CallContext): ApiCall | null {

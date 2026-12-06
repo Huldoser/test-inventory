@@ -54,6 +54,7 @@ The list sorts by the current file, full name and id, using the previous record 
 | `bodyChanged`, `dependenciesChanged` | The corresponding hash changed, or the test reaches a different group of module patterns. A rename can change `dependencyHash`, which includes the call's title.        |
 | `newlySkipped`, `reEnabled`          | Active or expected-to-fail became skip, fixme or todo, or the reverse. Conditions remain in the records; this does not prove the condition held.                        |
 | `stateChanged`, `tagsChanged`        | The declared state or the set of tags changed.                                                                                                                          |
+| `assertionsWeakened`                 | The test lost all recognized assertions, gained a vacuous assertion, or replaced specific assertions with weak assertions such as `toBeDefined()` or `assert.ok(x)`.    |
 | `metadataChanged`                    | Other metadata changed, such as timeout, retries, focus, reasons, conditions or assertion counts. Assertion-call presence is compared when both scans can determine it. |
 
 A conditional skip state becoming unconditional also counts as `newlySkipped`. The reverse counts as `reEnabled`.
@@ -76,7 +77,7 @@ change them even in a patch. Rescan both revisions with one tool version when fo
 
 A scan with errors adds a warning: missing tests can look like additions or removals. An unreadable or partial scan
 cannot establish that a test was deleted. Inventories from different frameworks, with duplicate test ids, or not
-matching the complete schema v1 format are refused. Complete records saved before `dependencyGlobs` was added are read with an empty list. Older scans without `fixedWaits` or project `recording` read those fields as null.
+matching the complete schema v1 format are refused. Complete records saved before `dependencyGlobs` was added are read with an empty list. Older scans without `fixedWaits` or project `recording` read those fields as null, and older scans without `assertionCount`, `weakAssertionCount` or `vacuousAssertionCount` read them as 0 and skip assertion-count comparisons when tool versions differ.
 
 ## Library and schema
 
