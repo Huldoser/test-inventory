@@ -15,10 +15,12 @@ the globs and `--framework`.
 
 [Test changes by test-inventory](https://github.com/marketplace/actions/test-changes-by-test-inventory) is a GitHub
 Action that runs these scans on each pull request and comments with what the change does to the tests: test files no
-runner config collects, tests turned off, removed or left without assertions, and the rest collapsed, each linked to
-its line. It needs no install of your project, works on pull requests from forks, and never fails a check. Its
-[README](https://github.com/Huldoser/test-inventory-action#usage) has the two workflows to copy; this repository uses
-them. The recipes below do the same scans by hand, for other CI systems or a policy of your own.
+runner config collects, tests turned off, removed, newly focused (`.only`), left without assertions, or given vacuous
+or weakened assertions, with the rest collapsed and each linked to its line. It needs no install of your project, works
+on pull requests from forks, and never fails a check unless you opt in with `fail-on`. Its
+[README](https://github.com/Huldoser/test-inventory-action#usage) has the two-workflow setup (recommended for public
+repos and forks) as well as a single-workflow `mode: scan-and-comment` option for private repos; this repository uses
+the two-workflow setup. The recipes below do the same scans by hand, for other CI systems or a policy of your own.
 
 ## GitHub Actions
 

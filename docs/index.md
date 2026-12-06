@@ -26,11 +26,11 @@ features:
     link: /guide/getting-started
     linkText: Run your first scan
   - title: Pull request review comments
-    details: test-inventory-action comments on PRs when tests won't run, get skipped, are removed or lose assertions. Works on forks and never fails a check.
+    details: test-inventory-action comments on PRs when tests won't run, get skipped, are removed, use .only, or have lost, vacuous or weakened assertions. Works on forks, never fails by default (opt-in fail-on), and supports a single-workflow mode for private repos.
     link: /guide/ci#comment-on-pull-requests
     linkText: Set up the Action
   - title: MCP server for coding agents
-    details: Connect test-inventory-mcp to Claude Code, Cursor or VS Code so agents inspect tests, skip reasons and run commands for a diff directly.
+    details: Connect test-inventory-mcp to Claude Code, Cursor or VS Code so agents inspect tests, skip reasons, live git test diffs (diff_git) and run commands directly.
     link: /guide/agents
     linkText: Connect an AI client
   - title: Diffs, stable ids and run commands

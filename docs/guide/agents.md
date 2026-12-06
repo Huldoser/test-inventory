@@ -17,7 +17,8 @@ gets the answer without running the suite.
 [test-inventory-mcp](https://github.com/Huldoser/test-inventory-mcp) is a
 [Model Context Protocol](https://modelcontextprotocol.io) server built on test-inventory. Agents in Claude Code,
 Cursor, VS Code and other MCP clients call its tools instead of running commands. It reads the test files, runs no
-code from the project, writes nothing and opens no network connections.
+code from the project, never modifies project files and opens no network connections (`diff_git` checks out the
+requested git ref into a temporary folder outside the project and deletes it when done).
 
 Those promises describe the running server. `npx` may download packages during installation, and the MCP client may
 send tool answers to its model provider. Read the server's [security boundaries](https://github.com/Huldoser/test-inventory-mcp#security)
@@ -48,26 +49,34 @@ The agent should call `test_summary` and report counts for the intended project 
 
 > Which tests should I run after changing `pages/orders-blotter.ts`?
 
+> Did my branch skip, remove, or weaken any tests compared to `origin/main`?
+
 Conditional states do not prove a test was skipped in a run, and expected-to-fail tests execute. See
 [key concepts](/guide/concepts) before treating these counts as execution results. If tools are missing or a path is
 refused, use the server's [troubleshooting steps](https://github.com/Huldoser/test-inventory-mcp#troubleshooting).
 
-| Tool               | Answers                                                                                                                                          |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `test_summary`     | Counts by state, tag and annotation, for the whole suite or for each file, tag or project, with the configs and their projects.                  |
-| `find_tests`       | The tests that match states, tags, title text, changed files (`related`), projects, `.only` or a missing reason, with chosen keys.               |
-| `get_tests`        | Every key of up to 20 tests by id, with the diagnostics about them; as many as fit in one answer, and the other ids in `remaining`.              |
-| `scan_diagnostics` | What the scan could not read, such as a file that failed to parse.                                                                               |
-| `diff_inventories` | Changes between two complete saved JSON scans: additions, removals, renames, moves, states, tags, code and dependencies, with matching evidence. |
-| `get_run_commands` | Runner commands for the test files a change (`related`) can affect, with their configs, projects, files and runner caveats.                      |
+| Tool               | Answers                                                                                                                                                      |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `test_summary`     | Counts by state, tag and annotation, for the whole suite or for each file, tag or project, with the configs and their projects.                              |
+| `find_tests`       | The tests that match states, tags, title text, changed files (`related`), projects, `.only` or a missing reason, with chosen keys.                           |
+| `get_tests`        | Every key of up to 20 tests by id, with the diagnostics about them; as many as fit in one answer, and the other ids in `remaining`.                          |
+| `scan_diagnostics` | What the scan could not read, such as a file that failed to parse.                                                                                           |
+| `diff_inventories` | Changes between two complete saved JSON scans: additions, removals, renames, moves, states, tags, assertions, code and dependencies, with matching evidence. |
+| `diff_git`         | Live diff comparing a git ref (commit, branch or tag) against the working tree (or another ref) without saving JSON inventories first.                       |
+| `get_run_commands` | Runner commands for the test files a change (`related`) can affect, with their configs, projects, files and runner caveats.                                  |
 
 The tests have the keys of the [output](/reference/output). Each scan-tool call reads the files again, so answers follow the
 agent's edits. `related` takes the files a change touches, as `git diff --name-only` writes them, and keeps the tests
 whose [`dependencies`](/reference/output#tests) include one of them, as [`--related`](/guide/cli#tests-a-change-can-affect)
 does on the command line. Every scan tool also takes `expandCases`, which lists each case of a `.each` or `.for` table and
-each pass of a loop as its own test, with the name the runner gives it, as `--expand-cases` does.
+each pass of a loop as its own test, with the name the runner gives it, as `--expand-cases` does, and `testPackages`,
+which recognizes custom wrapper packages exporting test functions, as `--test-package` does.
 
 The setup command requests npm's latest published MCP version. Check your client's tool list for the tools and arguments it supports. Unknown arguments return an error.
+
+`diff_git` compares any git commit, branch or tag (`baseRef`) against the current working tree (or an optional
+`headRef`) in one call, using `git` in read-only mode to materialize the tree into an OS temp directory outside the
+project.
 
 `diff_inventories` reads saved scans instead. Pass `before` and `after`, paths inside the server's project, and
 `limit` and `cursor` for pages. Save complete JSON inventories with matching roots, patterns, filters and case
