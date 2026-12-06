@@ -8,11 +8,11 @@ Documentation: [huldoser.github.io/test-inventory](https://huldoser.github.io/te
 
 ## Three ways to use it
 
-| Tool                                                                                           | Best for                                                                                                     |
-| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| **CLI and library** (`test-inventory`)                                                         | Audit skipped tests, get runner commands for a git diff, compare saved scans, or read test metadata as JSON. |
-| **GitHub Action** ([test-inventory-action](https://github.com/Huldoser/test-inventory-action)) | Comment on pull requests when tests won't run, get turned off, are removed, or lose their assertions.        |
-| **MCP server** ([test-inventory-mcp](https://github.com/Huldoser/test-inventory-mcp))          | Let Claude Code, Cursor, VS Code and other AI clients query tests and get run commands without running them. |
+| Tool                                                                                           | Best for                                                                                                                                                       |
+| ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **CLI and library** (`test-inventory`)                                                         | Audit skipped tests, get runner commands for a git diff, compare saved scans, or read test metadata as JSON.                                                   |
+| **GitHub Action** ([test-inventory-action](https://github.com/Huldoser/test-inventory-action)) | Comment on pull requests when tests won't run, get turned off, are removed, use `.only`, or have lost, vacuous or weakened assertions (with opt-in `fail-on`). |
+| **MCP server** ([test-inventory-mcp](https://github.com/Huldoser/test-inventory-mcp))          | Let Claude Code, Cursor, VS Code and other AI clients query tests, diff against git refs (`diff_git`) and get run commands without running them.               |
 
 ## Try it in 5 seconds
 
@@ -44,14 +44,14 @@ In a project with several runners, pass `--framework <name>`. Pass quoted globs 
 
 ## Pull request comments (GitHub Action)
 
-[Test changes by test-inventory](https://github.com/marketplace/actions/test-changes-by-test-inventory) compares a pull request's base and head from source and comments when tests need a look before merging. It needs no project install, works on pull requests from forks and never fails a check.
+[Test changes by test-inventory](https://github.com/marketplace/actions/test-changes-by-test-inventory) compares a pull request's base and head from source and comments when tests need a look before merging — including uncollected files, turned-off or removed tests, newly focused `.only` tests, and lost, vacuous or weakened assertions. It needs no project install, works on pull requests from forks, and never fails a check unless you opt in with `fail-on`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Huldoser/test-inventory-action/main/docs/comment-dark.png">
   <img alt="Pull request comment showing 5 tests that need a look: 2 won't run, 1 is turned off, 1 was removed and 1 has no assertions left, each linked to its line" src="https://raw.githubusercontent.com/Huldoser/test-inventory-action/main/docs/comment-light.png" width="820">
 </picture>
 
-Setup uses two short workflows in [test-inventory-action](https://github.com/Huldoser/test-inventory-action#usage).
+Setup uses two short workflows (safe for forks) or a single-workflow `mode: scan-and-comment` option for private repos in [test-inventory-action](https://github.com/Huldoser/test-inventory-action#usage).
 
 ## What the JSON looks like
 
@@ -131,7 +131,7 @@ const commands = runCommands(filterInventory(inventory, { related: ['src/orders/
 
 ## AI agents (MCP)
 
-[test-inventory-mcp](https://github.com/Huldoser/test-inventory-mcp) gives coding agents structured tools to summarize tests, inspect skip reasons and get run commands for changed files.
+[test-inventory-mcp](https://github.com/Huldoser/test-inventory-mcp) gives coding agents structured tools to summarize tests, inspect skip reasons, diff your branch against a git ref (`diff_git`), and get run commands for changed files.
 
 In Claude Code, from your project folder:
 

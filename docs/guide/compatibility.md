@@ -29,6 +29,8 @@ The site's version label identifies the core package used to build these pages. 
 | Unfollowed dependency locations (`unfollowedDependencies`) and older runner versions    | 0.11.0             | 0.10.0      |
 | Runner commands for kept tests (`--format commands`, `runCommands`, `get_run_commands`) | 0.11.0             | 0.12.0      |
 | Literal Vite module globs (`dependencyGlobs`)                                           | 0.12.0             | 0.11.0      |
+| Assertion quality counts, `assertionsWeakened` diff kind and `--test-package`           | 0.14.0             | 0.14.0      |
+| Live git diff against a commit, branch or tag (`diff_git`)                              | Not a core feature | 0.14.0      |
 
 These are introduction versions, not recommendations to install old releases. Later fixes improve correctness within
 each feature. See the [core changelog](/changelog) and [MCP changelog](https://github.com/Huldoser/test-inventory-mcp/blob/main/CHANGELOG.md)
