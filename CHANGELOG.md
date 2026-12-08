@@ -1,5 +1,13 @@
 # test-inventory
 
+## 0.15.0
+
+### Minor Changes
+
+- [#181](https://github.com/Huldoser/test-inventory/pull/181) [`b163257`](https://github.com/Huldoser/test-inventory/commit/b163257c30525dbcb7eb8d22b144d9ecf1deaca4) - - Add `diffGit()` library API and `test-inventory diff --git <baseRef> [headRef]` CLI mode to compare git revisions directly against the working tree or another ref without modifying the repository.
+  - Add SARIF 2.1.0 output (`--format sarif` on scan and diff, plus `formatSarif()` and `formatDiffSarif()` library exports) for GitHub Code Scanning and IDE SARIF viewers.
+  - Add `--assertion-helper <name>` CLI option and `assertionHelpers` scan option (supporting bare identifiers, exact member chains, and `*.method` wildcards) so custom assertion helpers count toward `assertionCount` and `hasAssertionCall`.
+
 ## 0.14.0
 
 ### Minor Changes
