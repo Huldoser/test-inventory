@@ -21,7 +21,7 @@ For installation, read [AI agents](https://huldoser.github.io/test-inventory/gui
 | Find candidates affected by files     | `--related`                                        | Filter with `related`                   | `find_tests` with `related` |
 | Get runner commands for changed files | `--related` with `--format commands`               | `runCommands(filterInventory(...))`     | `get_run_commands`          |
 | Compare saved scans                   | `test-inventory diff`                              | `diffInventories()`                     | `diff_inventories`          |
-| Compare against a git ref             | `git worktree` + `test-inventory diff`             | `diffInventories()`                     | `diff_git`                  |
+| Compare against a git ref             | `test-inventory diff --git <ref>`                  | `diffGit()`                             | `diff_git`                  |
 
 The [complete walkthrough](https://huldoser.github.io/test-inventory/guide/workflows) answers one question through all
 three interfaces. The [MCP tool reference](https://github.com/Huldoser/test-inventory-mcp/blob/main/docs/tools.md)

@@ -54,7 +54,7 @@ In a project with several runners, pass `--framework <name>`. Pass quoted globs 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Huldoser/test-inventory-action/main/docs/comment-dark.png">
-  <img alt="Pull request comment showing 5 tests that need a look: 2 won't run, 1 is turned off, 1 was removed and 1 has no assertions left, each linked to its line" src="https://raw.githubusercontent.com/Huldoser/test-inventory-action/main/docs/comment-light.png" width="820">
+  <img alt="Pull request comment showing 7 findings that need a look: 2 won't run, 1 is turned off, 1 has no assertions left, 1 is focused with .only, 1 has a vacuous assertion and 1 has weakened assertions, each linked to its line" src="https://raw.githubusercontent.com/Huldoser/test-inventory-action/main/docs/comment-light.png" width="820">
 </picture>
 
 Setup uses two short workflows (safe for forks) or a single-workflow `mode: scan-and-comment` option for private repos in [test-inventory-action](https://github.com/Huldoser/test-inventory-action#usage).
