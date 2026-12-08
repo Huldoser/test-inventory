@@ -17,7 +17,8 @@ the globs and `--framework`.
 Action that runs these scans on each pull request and comments with what the change does to the tests: test files no
 runner config collects, tests turned off, removed, newly focused (`.only`), left without assertions, or given vacuous
 or weakened assertions, with the rest collapsed and each linked to its line. It needs no install of your project, works
-on pull requests from forks, and never fails a check unless you opt in with `fail-on`. Its
+on pull requests from forks, supports custom `assertion-helpers` and a `sarif-file` output for GitHub Code Scanning,
+and never fails a check unless you opt in with `fail-on`. Its
 [README](https://github.com/Huldoser/test-inventory-action#usage) has the two-workflow setup (recommended for public
 repos and forks) as well as a single-workflow `mode: scan-and-comment` option for private repos; this repository uses
 the two-workflow setup. The recipes below do the same scans by hand, for other CI systems or a policy of your own.

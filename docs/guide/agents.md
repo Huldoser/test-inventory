@@ -69,8 +69,10 @@ The tests have the keys of the [output](/reference/output). Each scan-tool call 
 agent's edits. `related` takes the files a change touches, as `git diff --name-only` writes them, and keeps the tests
 whose [`dependencies`](/reference/output#tests) include one of them, as [`--related`](/guide/cli#tests-a-change-can-affect)
 does on the command line. Every scan tool also takes `expandCases`, which lists each case of a `.each` or `.for` table and
-each pass of a loop as its own test, with the name the runner gives it, as `--expand-cases` does, and `testPackages`,
-which recognizes custom wrapper packages exporting test functions, as `--test-package` does.
+each pass of a loop as its own test, with the name the runner gives it, as `--expand-cases` does, `testPackages`,
+which recognizes custom wrapper packages exporting test functions, as `--test-package` does, and `assertionHelpers`,
+which counts custom assertion helper calls (bare names, exact member chains or `*.method` wildcards) toward
+`assertionCount` and `hasAssertionCall`, as `--assertion-helper` does.
 
 The setup command requests npm's latest published MCP version. Check your client's tool list for the tools and arguments it supports. Unknown arguments return an error.
 
