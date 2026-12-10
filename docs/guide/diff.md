@@ -92,7 +92,7 @@ change them even in a patch. Rescan both revisions with one tool version when fo
 
 A scan with errors adds a warning: missing tests can look like additions or removals. An unreadable or partial scan
 cannot establish that a test was deleted. Inventories from different frameworks, with duplicate test ids, or not
-matching the complete schema v1 format are refused. Complete records saved before `dependencyGlobs` was added are read with an empty list. Older scans without `fixedWaits` or project `recording` read those fields as null, and older scans without `assertionCount`, `weakAssertionCount` or `vacuousAssertionCount` read them as 0 and skip assertion-count comparisons when tool versions differ.
+matching the complete schema v1 format are refused. Complete records saved before `dependencyGlobs` was added are read with an empty list. Older scans without `fixedWaits` or project `recording` read those fields as null, and older scans without `assertionCount`, `weakAssertionCount`, `vacuousAssertionCount` or `unawaitedAssertionCount` read them as 0 and skip assertion-count and fixed-wait comparisons when tool versions differ or `fixedWaits` is null.
 
 ## Library and schema
 

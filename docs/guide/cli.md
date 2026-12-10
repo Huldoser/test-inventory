@@ -154,9 +154,11 @@ newline-delimited JSON, such as DuckDB, take one line at a time. Each line has a
 
 `--format sarif` writes a [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html) JSON log
 compatible with GitHub Code Scanning and IDE SARIF viewers. On a scan, it reports focused (`.only`) tests, vacuous
-assertions, empty active tests, active tests without recognized assertions, uncollected test files (`file-not-run`), and
-scan errors. On `test-inventory diff`, `--format sarif` reports newly focused tests, newly skipped tests, removed tests,
-weakened assertions, and added vacuous, empty or assertionless tests. Combine with `--pretty` for indented output.
+assertions, unawaited async assertions, fixed waits and sleeps, empty active tests, active tests without recognized
+assertions, uncollected test files (`file-not-run`), and scan errors. On `test-inventory diff`, `--format sarif` reports
+newly focused tests, newly skipped tests, removed tests, weakened assertions, added or introduced unawaited async
+assertions, added or increased fixed waits, and added vacuous, empty or assertionless tests. Combine with `--pretty` for
+indented output.
 
 ## Exit codes
 

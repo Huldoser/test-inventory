@@ -1,5 +1,5 @@
 import type { InventoryDiff, TestChange } from './diff.ts';
-import type { Diagnostic, Inventory, TestRecord } from './types.ts';
+import type { Diagnostic, FixedWaits, Inventory, TestRecord } from './types.ts';
 
 /** SARIF 2.1.0 severity level. */
 export type SarifLevel = 'error' | 'warning' | 'note';
@@ -59,6 +59,16 @@ const SCAN_RULES: SarifRule[] = [
     defaultConfiguration: { level: 'warning' },
   },
   {
+    id: 'test-inventory/unawaited-assertion',
+    shortDescription: { text: 'Test contains an async assertion called without await, return or promise handling.' },
+    defaultConfiguration: { level: 'warning' },
+  },
+  {
+    id: 'test-inventory/fixed-wait',
+    shortDescription: { text: 'Test uses a fixed wait or sleep call that can slow suites or cause timing flakes.' },
+    defaultConfiguration: { level: 'note' },
+  },
+  {
     id: 'test-inventory/empty-test',
     shortDescription: { text: 'Active test callback has no statements.' },
     defaultConfiguration: { level: 'warning' },
@@ -109,6 +119,16 @@ const DIFF_RULES: SarifRule[] = [
     defaultConfiguration: { level: 'warning' },
   },
   {
+    id: 'test-inventory/diff-unawaited-assertion',
+    shortDescription: { text: 'Test added or introduced an unawaited async assertion.' },
+    defaultConfiguration: { level: 'warning' },
+  },
+  {
+    id: 'test-inventory/diff-fixed-wait',
+    shortDescription: { text: 'Test added or increased a fixed wait or sleep call.' },
+    defaultConfiguration: { level: 'note' },
+  },
+  {
     id: 'test-inventory/diff-added-empty-test',
     shortDescription: { text: 'Added active test callback has no statements.' },
     defaultConfiguration: { level: 'warning' },
@@ -151,6 +171,17 @@ function isAssertionlessActiveTest(test: TestRecord): boolean {
     !test.isTypeTest &&
     !test.isBenchmark
   );
+}
+
+function hasFixedWait(waits: FixedWaits | null): waits is FixedWaits {
+  return waits !== null && (waits.perTestMs > 0 || waits.hasNonLiteral);
+}
+
+function fixedWaitSummary(waits: FixedWaits): string {
+  if (waits.perTestMs > 0 && waits.hasNonLiteral) {
+    return `${waits.perTestMs}ms plus non-literal fixed waits`;
+  }
+  return waits.perTestMs > 0 ? `${waits.perTestMs}ms of fixed waits` : 'non-literal fixed waits';
 }
 
 function testResult(ruleId: string, level: SarifLevel, text: string, test: TestRecord): SarifResult {
@@ -208,6 +239,27 @@ export function formatSarif(inventory: Inventory): SarifLog {
         ),
       );
     }
+    if (test.unawaitedAssertionCount > 0) {
+      const noun = test.unawaitedAssertionCount === 1 ? 'assertion' : 'assertions';
+      results.push(
+        testResult(
+          'test-inventory/unawaited-assertion',
+          'warning',
+          `Test has ${test.unawaitedAssertionCount} unawaited async ${noun}: ${test.fullName}`,
+          test,
+        ),
+      );
+    }
+    if (hasFixedWait(test.fixedWaits)) {
+      results.push(
+        testResult(
+          'test-inventory/fixed-wait',
+          'note',
+          `Test has ${fixedWaitSummary(test.fixedWaits)}: ${test.fullName}`,
+          test,
+        ),
+      );
+    }
     if (isEmptyActiveTest(test)) {
       results.push(
         testResult('test-inventory/empty-test', 'warning', `Active test has an empty body: ${test.fullName}`, test),
@@ -243,7 +295,7 @@ export function formatSarif(inventory: Inventory): SarifLog {
   return sarifLog(inventory.tool.version, SCAN_RULES, results);
 }
 
-function diffResultsFor(change: TestChange): SarifResult[] {
+function diffResultsFor(change: TestChange, hashesComparable: boolean): SarifResult[] {
   const out: SarifResult[] = [];
   if (change.kinds.includes('removed')) {
     const test = change.before as TestRecord;
@@ -269,6 +321,27 @@ function diffResultsFor(change: TestChange): SarifResult[] {
           'test-inventory/diff-added-vacuous-assertion',
           'warning',
           `Added test has ${after.vacuousAssertionCount} vacuous ${noun}: ${after.fullName}`,
+          after,
+        ),
+      );
+    }
+    if (after.unawaitedAssertionCount > 0) {
+      const noun = after.unawaitedAssertionCount === 1 ? 'assertion' : 'assertions';
+      out.push(
+        testResult(
+          'test-inventory/diff-unawaited-assertion',
+          'warning',
+          `Added test has ${after.unawaitedAssertionCount} unawaited async ${noun}: ${after.fullName}`,
+          after,
+        ),
+      );
+    }
+    if (hasFixedWait(after.fixedWaits)) {
+      out.push(
+        testResult(
+          'test-inventory/diff-fixed-wait',
+          'note',
+          `Added test has ${fixedWaitSummary(after.fixedWaits)}: ${after.fullName}`,
           after,
         ),
       );
@@ -326,11 +399,37 @@ function diffResultsFor(change: TestChange): SarifResult[] {
       ),
     );
   }
+  if (hashesComparable && after.unawaitedAssertionCount > before.unawaitedAssertionCount) {
+    out.push(
+      testResult(
+        'test-inventory/diff-unawaited-assertion',
+        'warning',
+        `Test introduced unawaited async assertions (${before.unawaitedAssertionCount} -> ${after.unawaitedAssertionCount}): ${after.fullName}`,
+        after,
+      ),
+    );
+  }
+  if (
+    hashesComparable &&
+    before.fixedWaits !== null &&
+    after.fixedWaits !== null &&
+    (after.fixedWaits.perTestMs > before.fixedWaits.perTestMs ||
+      (after.fixedWaits.hasNonLiteral && !before.fixedWaits.hasNonLiteral))
+  ) {
+    out.push(
+      testResult(
+        'test-inventory/diff-fixed-wait',
+        'note',
+        `Test added or increased fixed waits (${fixedWaitSummary(after.fixedWaits)}): ${after.fullName}`,
+        after,
+      ),
+    );
+  }
   return out;
 }
 
 /** Formats test regressions from an inventory diff as a SARIF 2.1.0 log. */
 export function formatDiffSarif(diff: InventoryDiff): SarifLog {
-  const results = diff.changes.flatMap(diffResultsFor);
+  const results = diff.changes.flatMap((change) => diffResultsFor(change, diff.hashesComparable));
   return sarifLog(diff.tool.version, DIFF_RULES, results);
 }

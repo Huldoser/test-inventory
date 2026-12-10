@@ -62,6 +62,20 @@ describe('formatSarif', () => {
           const filled = true;
           expect(filled).toBe(true);
         });
+        test('unawaited async order check', async () => {
+          expect(fetchQuote()).resolves.toBe(100);
+          await new Promise((r) => setTimeout(r, 250));
+        });
+        test('two unawaited checks with mixed waits', async () => {
+          expect(fetchQuote()).resolves.toBe(100);
+          expect(cancelOrder()).rejects.toThrow();
+          await new Promise((r) => setTimeout(r, 100));
+          await new Promise((r) => setTimeout(r, dynamicDelay));
+        });
+        test('non-literal wait only', async () => {
+          await new Promise((r) => setTimeout(r, dynamicDelay));
+          expect(true).toBe(ready);
+        });
       `,
     );
     writeFileSync(
@@ -95,6 +109,17 @@ describe('formatSarif', () => {
     expect(byRule.get('test-inventory/vacuous-assertion')).toHaveLength(2);
     expect(byRule.get('test-inventory/vacuous-assertion')?.[0].message.text).toContain('1 vacuous assertion ');
     expect(byRule.get('test-inventory/vacuous-assertion')?.[1].message.text).toContain('2 vacuous assertions ');
+    expect(byRule.get('test-inventory/unawaited-assertion')).toHaveLength(2);
+    expect(byRule.get('test-inventory/unawaited-assertion')?.[0].message.text).toContain(
+      '1 unawaited async assertion:',
+    );
+    expect(byRule.get('test-inventory/unawaited-assertion')?.[1].message.text).toContain(
+      '2 unawaited async assertions:',
+    );
+    expect(byRule.get('test-inventory/fixed-wait')).toHaveLength(3);
+    expect(byRule.get('test-inventory/fixed-wait')?.[0].message.text).toContain('250ms of fixed waits:');
+    expect(byRule.get('test-inventory/fixed-wait')?.[1].message.text).toContain('100ms plus non-literal fixed waits:');
+    expect(byRule.get('test-inventory/fixed-wait')?.[2].message.text).toContain('non-literal fixed waits:');
     expect(byRule.get('test-inventory/empty-test')).toHaveLength(1);
     expect(byRule.get('test-inventory/no-assertions')).toHaveLength(1);
     expect(byRule.get('test-inventory/file-not-run')).toHaveLength(1);
@@ -141,6 +166,9 @@ describe('formatDiffSarif', () => {
         test('checks fee schedule', () => { expect(fee).toBe(0.5); });
         test('fills limit order', () => { expect(fill).toBe(10); });
         test('unchanged order', () => { expect(ok).toBe(1); });
+        test('drops await on quote', async () => { await expect(fetchQuote()).resolves.toBe(10); });
+        test('increases fixed wait', async () => { await new Promise((r) => setTimeout(r, 50)); expect(ok).toBe(1); });
+        test('gains non-literal wait', async () => { expect(ok).toBe(1); });
       `,
     });
     const after = scanSource({
@@ -153,8 +181,13 @@ describe('formatDiffSarif', () => {
         test.skip('checks fee schedule', () => { expect(fee).toBe(0.5); });
         test('fills limit order', () => { expect(fill).toBeDefined(); });
         test('unchanged order', () => { expect(ok).toBe(1); });
+        test('drops await on quote', async () => { expect(fetchQuote()).resolves.toBe(10); });
+        test('increases fixed wait', async () => { await new Promise((r) => setTimeout(r, 200)); expect(ok).toBe(1); });
+        test('gains non-literal wait', async () => { await new Promise((r) => setTimeout(r, delay)); expect(ok).toBe(1); });
         test.only('added focused order test', () => { expect(true).toBe(true); });
         test('added two vacuous assertions', () => { expect(1).toBe(1); expect(2).toBe(2); });
+        test('added unawaited and fixed wait', async () => { expect(fetchQuote()).resolves.toBe(1); await new Promise((r) => setTimeout(r, 150)); });
+        test('added two unawaited assertions', async () => { expect(a()).resolves.toBe(1); expect(b()).rejects.toThrow(); });
         test('added empty test', () => {});
         test('added assertionless test', () => { const x = 1; return x; });
         test('added strong test', () => { expect(order.qty).toBe(5); });
@@ -177,6 +210,8 @@ describe('formatDiffSarif', () => {
     expect(rules).toContain('test-inventory/diff-newly-skipped');
     expect(rules).toContain('test-inventory/diff-assertions-weakened');
     expect(rules).toContain('test-inventory/diff-added-vacuous-assertion');
+    expect(rules).toContain('test-inventory/diff-unawaited-assertion');
+    expect(rules).toContain('test-inventory/diff-fixed-wait');
     expect(rules).toContain('test-inventory/diff-added-empty-test');
     expect(rules).toContain('test-inventory/diff-added-no-assertions');
 
@@ -191,6 +226,32 @@ describe('formatDiffSarif', () => {
       .map((r) => r.message.text);
     expect(vacuousMessages.some((m) => m.includes('1 vacuous assertion:'))).toBe(true);
     expect(vacuousMessages.some((m) => m.includes('2 vacuous assertions:'))).toBe(true);
+
+    const unawaitedMessages = sarif.runs[0].results
+      .filter((r) => r.ruleId === 'test-inventory/diff-unawaited-assertion')
+      .map((r) => r.message.text);
+    expect(unawaitedMessages.some((m) => m.includes('1 unawaited async assertion:'))).toBe(true);
+    expect(unawaitedMessages.some((m) => m.includes('2 unawaited async assertions:'))).toBe(true);
+    expect(unawaitedMessages.some((m) => m.includes('introduced unawaited async assertions (0 -> 1)'))).toBe(true);
+
+    const waitMessages = sarif.runs[0].results
+      .filter((r) => r.ruleId === 'test-inventory/diff-fixed-wait')
+      .map((r) => r.message.text);
+    expect(waitMessages.some((m) => m.includes('150ms of fixed waits:'))).toBe(true);
+    expect(waitMessages.some((m) => m.includes('200ms of fixed waits'))).toBe(true);
+    expect(waitMessages.some((m) => m.includes('non-literal fixed waits'))).toBe(true);
+
+    // Cross-version diffs with legacy null fixedWaits do not emit spurious modified wait findings.
+    const legacyBefore = {
+      ...before,
+      tool: { ...before.tool, version: '0.12.0' },
+      tests: before.tests.map((test) => ({ ...test, fixedWaits: null })),
+    };
+    const crossDiff = diffInventories(legacyBefore, withReason);
+    const crossRules = formatDiffSarif(crossDiff).runs[0].results.filter(
+      (r) => r.message.text.includes('increases fixed wait') || r.message.text.includes('drops await on quote'),
+    );
+    expect(crossRules).toEqual([]);
 
     const root = makeTempProject();
     writeFileSync(path.join(root, 'before.json'), JSON.stringify(before));

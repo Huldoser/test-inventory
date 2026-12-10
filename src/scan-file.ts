@@ -191,7 +191,7 @@ export function scanFile(code: string | ParsedFile, relativeFilePath: string, se
         version: settings.version,
         collectImports: settings.framework === 'playwright' && settings.readModule !== null,
         initializeModule: settings.initializeModule,
-        playwright: settings.framework === 'playwright',
+        framework: settings.framework,
         testPackages: settings.testPackages,
         assertionHelpers: settings.assertionHelpers,
       },

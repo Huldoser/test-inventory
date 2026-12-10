@@ -214,11 +214,11 @@ export interface RecordingSettings {
 }
 
 export interface FixedWaits {
-  /** Literal milliseconds in the body and per-test hooks, including calls to project helpers. */
+  /** Resolved milliseconds in the body and per-test hooks, including calls to project helpers. */
   perTestMs: number;
-  /** Literal milliseconds in enclosing beforeAll and afterAll hooks, shared across tests. */
+  /** Resolved milliseconds in enclosing beforeAll, afterAll and aroundAll hooks, shared across tests. */
   sharedHookMs: number;
-  /** At least one recognized wait has a nonliteral or missing duration. */
+  /** At least one recognized wait has an unresolved or missing duration. */
   hasNonLiteral: boolean;
   /** A wait occurs under a branch or loop, possibly in a helper called there. */
   hasVariableCount: boolean;
@@ -345,7 +345,7 @@ export interface SuiteRecord {
 
 /** A test, with the effective values the runner applies, including those inherited from its describes. */
 export interface TestRecord {
-  /** Playwright page.waitForTimeout call-site totals; null for other frameworks and older saved scans. */
+  /** Fixed-wait and sleep call-site totals across the test body, hooks and project helpers; null for older saved scans. */
   fixedWaits: FixedWaits | null;
   /** Derived from the file path, the describe titles, the title and its position among tests with the same title. */
   id: Hash;
@@ -494,6 +494,8 @@ export interface TestRecord {
   weakAssertionCount: Count;
   /** Recognized assertions that always pass regardless of runtime behavior, such as `expect(true).toBe(true)` or `expect(x).toBe(x)`. */
   vacuousAssertionCount: Count;
+  /** Recognized async assertions called as bare statements without `await`, `return` or promise handling. */
+  unawaitedAssertionCount: Count;
   /** Calls of `expect()`, `expect.soft()` and `expect.poll()` written in the body, each counted once. */
   expectCount: Count;
   /** Vitest `expect.assertions(n)` in the body. */

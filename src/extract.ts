@@ -1,4 +1,11 @@
-import { bodyAssertion, classifyAssertionCall } from './assertion-call.ts';
+import { bodyAssertion, classifyAssertionCall, isAsyncAssertionCall } from './assertion-call.ts';
+import {
+  classifyFixedWaitCall,
+  findPromiseSleepWaits,
+  isWaitReceiver,
+  VARIABLE_WAIT_PATHS,
+  type WaitArgument,
+} from './fixed-waits.ts';
 import { isBuiltin } from 'node:module';
 import { visitorKeys } from 'oxc-parser';
 import type {
@@ -43,7 +50,7 @@ import type {
 import { omitted, stepGenerator, type IteratorMethod, type IteratorPosition, type Thrown } from './generator-steps.ts';
 import type { ParsedFile } from './parse.ts';
 import { snippet, splitLines, type SourceText } from './source.ts';
-import type { Annotation, FixedWaits, HookCounts, Step } from './types.ts';
+import type { Annotation, FixedWaits, Framework, HookCounts, Step } from './types.ts';
 import {
   bindingNames,
   isScopeNode,
@@ -147,6 +154,7 @@ export interface PendingTest {
   assertionCount: number;
   weakAssertionCount: number;
   vacuousAssertionCount: number;
+  unawaitedAssertionCount: number;
   expectCount: number;
   expectedAssertions: number | null;
   expectsAssertions: boolean;
@@ -169,7 +177,7 @@ export interface ExtractOptions {
   collectImports?: boolean;
   /** Whether this local import still needs to run in the collecting Playwright process. */
   initializeModule?: (file: string) => boolean;
-  playwright: boolean;
+  framework: Framework;
   /** One test or describe per case of a table and per pass of a loop whose values the scan can work out. */
   expandCases: boolean;
   /** Vitest's `[major, minor]`, whose rules give each case its title; null for the newest rules. */
@@ -379,19 +387,6 @@ interface HelperCall {
   guards: string[];
 }
 
-const VARIABLE_WAIT_PATHS = new Set<Node['type']>([
-  'IfStatement',
-  'ConditionalExpression',
-  'LogicalExpression',
-  'SwitchCase',
-  'CatchClause',
-  'ForStatement',
-  'ForOfStatement',
-  'ForInStatement',
-  'WhileStatement',
-  'DoWhileStatement',
-  'ChainExpression',
-]);
 const LOOP_METHODS = new Set(['forEach', 'map']);
 
 /** A declaration as the walk records it: one case of its table, with its index and arguments, or the whole of it. */
@@ -876,6 +871,24 @@ class Walker {
     )
       this.collectImport(node, context);
     switch (node.type) {
+      case 'ExpressionStatement': {
+        if (context.test && !context.quiet) {
+          for (const call of discardedCalls(node.expression)) {
+            if (
+              isAsyncAssertionCall(
+                call,
+                this.options.framework,
+                this.frame.values,
+                this.scopes,
+                this.options.testPackages,
+              )
+            ) {
+              context.test.unawaitedAssertionCount += 1;
+            }
+          }
+        }
+        break;
+      }
       case 'AssignmentExpression': {
         if (node.left.type !== 'MemberExpression') break;
         const methods = this.frame.adapter.methodsOf?.(node.left.object, this.scopes);
@@ -2694,6 +2707,7 @@ class Walker {
       assertionCount: 0,
       weakAssertionCount: 0,
       vacuousAssertionCount: 0,
+      unawaitedAssertionCount: 0,
       expectCount: 0,
       expectedAssertions: null,
       expectsAssertions: false,
@@ -2746,7 +2760,7 @@ class Walker {
       : null;
   }
 
-  /** Count each syntactic call once per invocation of its enclosing helper. Uncalled function bodies are skipped. */
+  /** Count each syntactic wait once per invocation of its enclosing helper. Uncalled function bodies are skipped. */
   private countWaits(
     call: CallExpression,
     body: FunctionNode | null,
@@ -2754,7 +2768,6 @@ class Walker {
     shared: boolean,
     registrationVaries = false,
   ): void {
-    if (!this.options.playwright) return;
     const last = call.arguments.at(-1);
     const start = body
       ? { fn: body, frame: this.frame }
@@ -2762,56 +2775,92 @@ class Walker {
         ? this.waitHelper(unwrap(last), this.frame, this.scopes)
         : null;
     if (!start) return;
-    const active = new Map<Node, Set<string>>();
+    const active = new Map<Node, { receivers: Set<string>; numbers: Map<string, number> }>();
     let calls = 0;
-    const isPage = (node: Expression, frame: Frame, scopes: Node[]) => {
-      const receiver = unwrap(node);
-      if (receiver.type !== 'Identifier')
-        return receiver.type === 'MemberExpression' && propertyName(receiver) === 'page';
-      if (receiver.name === 'page') return true;
-      const owner = frame.values.declarationOf(receiver.name, scopes);
-      return owner !== null && active.get(owner)?.has(receiver.name) === true;
+    const isTracked = (name: string, frame: Frame, scopes: readonly Node[]): boolean => {
+      const owner = frame.values.declarationOf(name, scopes);
+      return owner !== null && active.get(owner)?.receivers.has(name) === true;
     };
-    const follow = ({ fn, frame }: Callee, pageArgs: boolean[], variable: boolean) => {
+    const readWaitMs = (arg: WaitArgument | undefined, frame: Frame, scopes: readonly Node[]): number | null => {
+      if (!arg || arg.type === 'SpreadElement') return null;
+      const value = unwrap(arg);
+      if (value.type === 'Literal' && typeof value.value === 'number' && Number.isFinite(value.value)) {
+        return value.value;
+      }
+      if (value.type === 'Identifier') {
+        const owner = frame.values.declarationOf(value.name, scopes);
+        const bound = owner !== null ? active.get(owner)?.numbers.get(value.name) : undefined;
+        if (bound !== undefined) return bound;
+      }
+      const resolved = frame.values.resolve(value, scopes);
+      return resolved.ok && typeof resolved.value === 'number' && Number.isFinite(resolved.value) && resolved.value >= 0
+        ? resolved.value
+        : null;
+    };
+    const recordWait = (arg: WaitArgument | undefined, frame: Frame, scopes: readonly Node[], variable: boolean) => {
+      waits.hasVariableCount ||= variable;
+      const ms = readWaitMs(arg, frame, scopes);
+      if (ms !== null) {
+        if (shared) waits.sharedHookMs += ms;
+        else waits.perTestMs += ms;
+      } else {
+        waits.hasNonLiteral = true;
+      }
+    };
+    const follow = (
+      { fn, frame }: Callee,
+      receiverArgs: boolean[],
+      numberArgs: (number | null)[],
+      variable: boolean,
+    ) => {
       if (active.has(fn) || active.size >= MAX_DEPTH || calls >= MAX_CALLS) {
         waits.traversalLimited = true;
         return;
       }
       calls++;
-      const pages = new Set<string>();
+      const fnScopes = [...this.scopeChain(fn, frame), fn];
+      const receivers = new Set<string>();
+      const numbers = new Map<string, number>();
       for (const [index, parameter] of fn.params.entries()) {
-        if (pageArgs[index] && parameter.type === 'Identifier') pages.add(parameter.name);
-        if (parameter.type === 'ObjectPattern') {
+        const passedMs = numberArgs[index] ?? null;
+        if (parameter.type === 'Identifier') {
+          if (receiverArgs[index]) receivers.add(parameter.name);
+          if (passedMs !== null) numbers.set(parameter.name, passedMs);
+        } else if (parameter.type === 'AssignmentPattern' && parameter.left.type === 'Identifier') {
+          const fallbackMs = passedMs ?? readWaitMs(parameter.right, frame, fnScopes);
+          if (fallbackMs !== null) numbers.set(parameter.left.name, fallbackMs);
+        } else if (parameter.type === 'ObjectPattern' && this.options.framework === 'playwright') {
           for (const prop of parameter.properties) {
             if (prop.type === 'Property' && propertyKey(prop) === 'page' && prop.value.type === 'Identifier')
-              pages.add(prop.value.name);
+              receivers.add(prop.value.name);
           }
         }
       }
-      active.set(fn, pages);
-      visit(fn.body as Node, frame, [...this.scopeChain(fn, frame), fn], variable);
+      active.set(fn, { receivers, numbers });
+      visit(fn.body as Node, frame, fnScopes, variable);
       active.delete(fn);
     };
     const visit = (node: Node, frame: Frame, scopes: Node[], variable: boolean) => {
       if (node.type === 'FunctionDeclaration' || isFunctionNode(node) || node.type === 'ClassDeclaration') return;
       const scoped = isScopeNode(node);
       if (scoped) scopes.push(node);
-      if (node.type === 'CallExpression') {
-        const callee = unwrap(node.callee);
-        const member = callee.type === 'MemberExpression' ? propertyName(callee) : null;
-        if (callee.type === 'MemberExpression' && member === 'waitForTimeout' && isPage(callee.object, frame, scopes)) {
-          waits.hasVariableCount ||= variable;
-          const arg = node.arguments.at(0);
-          const value = arg && arg.type !== 'SpreadElement' ? unwrap(arg) : null;
-          if (value?.type === 'Literal' && typeof value.value === 'number' && Number.isFinite(value.value)) {
-            if (shared) waits.sharedHookMs += value.value;
-            else waits.perTestMs += value.value;
-          } else waits.hasNonLiteral = true;
+      if (node.type === 'NewExpression') {
+        for (const site of findPromiseSleepWaits(node, frame.values, scopes, variable)) {
+          recordWait(site.arg, frame, scopes, site.variable);
+        }
+      } else if (node.type === 'CallExpression') {
+        const waitMatch = classifyFixedWaitCall(node, this.options.framework, frame.values, scopes, (name) =>
+          isTracked(name, frame, scopes),
+        );
+        if (waitMatch) {
+          recordWait(waitMatch.arg, frame, scopes, variable);
         } else {
+          const callee = unwrap(node.callee);
+          const member = callee.type === 'MemberExpression' ? propertyName(callee) : null;
           let target = this.waitHelper(callee, frame, scopes);
           if (!target && member !== null && LOOP_METHODS.has(member)) {
             const callback = node.arguments.at(0);
-            if (isFunctionNode(callback)) follow({ fn: callback, frame }, [], true);
+            if (isFunctionNode(callback)) follow({ fn: callback, frame }, [], [], true);
           }
           if (!target && member === 'step') {
             const api = frame.adapter.classify(node, {
@@ -2824,12 +2873,20 @@ class Walker {
             });
             if (api?.kind === 'step' && api.fn) target = { fn: api.fn, frame };
           }
-          if (target)
+          if (target) {
             follow(
               target,
-              node.arguments.map((arg) => arg.type !== 'SpreadElement' && isPage(arg, frame, scopes)),
+              node.arguments.map(
+                (arg) =>
+                  arg.type !== 'SpreadElement' &&
+                  isWaitReceiver(this.options.framework, arg, frame.values, scopes, (name) =>
+                    isTracked(name, frame, scopes),
+                  ),
+              ),
+              node.arguments.map((arg) => readWaitMs(arg, frame, scopes)),
               variable,
             );
+          }
         }
       }
       const guarded = variable || VARIABLE_WAIT_PATHS.has(node.type);
@@ -2839,7 +2896,7 @@ class Walker {
       }
       if (scoped) scopes.pop();
     };
-    follow(start, [], registrationVaries);
+    follow(start, [], [], registrationVaries);
   }
 
   /** Named callbacks keep their lexical scopes and use the same traversal bounds as directly called helpers. */
@@ -2995,9 +3052,25 @@ class Walker {
 export function extract(
   main: Frame,
   openModule: OpenModule,
-  options: ExtractOptions = { expandCases: false, version: null, playwright: false },
+  options: ExtractOptions = { expandCases: false, version: null, framework: 'vitest' },
 ): Extraction {
   return new Walker(main, openModule, options).run();
+}
+
+/** Calls in a statement whose return value (and therefore any returned promise) is discarded. */
+function discardedCalls(expression: Expression): CallExpression[] {
+  const node = unwrap(expression);
+  if (node.type === 'CallExpression') return [node];
+  if (node.type === 'ConditionalExpression') {
+    return [...discardedCalls(node.consequent), ...discardedCalls(node.alternate)];
+  }
+  if (node.type === 'LogicalExpression') {
+    return [...discardedCalls(node.left), ...discardedCalls(node.right)];
+  }
+  if (node.type === 'SequenceExpression') {
+    return node.expressions.flatMap(discardedCalls);
+  }
+  return [];
 }
 
 /** Whether an expression is a call of `expect.configure()`. */
