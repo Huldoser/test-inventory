@@ -283,15 +283,15 @@ function bunVersion(root: string): DetectedVersion | null {
 /** Config file names of each runner. A Vite config alone doesn't count, as Vite apps without Vitest have one. */
 const TEST_FILE_SUFFIX = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const jsConfigOf = (runner: string, kind = 'config') =>
-  new RegExp(`^${runner}(?:[.-][\\w-]+)*[.-]${kind}(?:\\.[\\w-]+)?\\.[cm]?[jt]s$`);
+  new RegExp(`^${runner}(?:[.-]\\w+)*[.-]${kind}(?:\\.[\\w-]+)?\\.[cm]?[jt]s$`);
 const CONFIG_NAMES: Record<Framework, RegExp> = {
   playwright: jsConfigOf('playwright'),
-  vitest: /^(?:vitest(?:[.-][\w-]+)*[.-]config(?:\.[\w-]+)?\.[cm]?[jt]s|vitest\.workspace\.(?:[cm]?[jt]s|json))$/,
-  jest: /^jest(?:[.-][\w-]+)*[.-]config(?:\.[\w-]+)?\.(?:[cm]?[jt]s|json)$/,
+  vitest: /^(?:vitest(?:[.-]\w+)*[.-]config(?:\.[\w-]+)?\.[cm]?[jt]s|vitest\.workspace\.(?:[cm]?[jt]s|json))$/,
+  jest: /^jest(?:[.-]\w+)*[.-]config(?:\.[\w-]+)?\.(?:[cm]?[jt]s|json)$/,
   mocha: /^\.mocharc\.([cm]?js|ya?ml|jsonc?)$/,
   // Matched against the path, not only the name: Jasmine's config is in spec/support or a standalone jasmine.json.
   jasmine: /(^|\/)(?:spec\/support\/jasmine\.(?:m?js|json)|jasmine\.json)$/,
-  cypress: /^(?:cypress(?:[.-][\w-]+)*[.-]config(?:\.[\w-]+)?\.[cm]?[jt]s|cypress\.json)$/,
+  cypress: /^(?:cypress(?:[.-]\w+)*[.-]config(?:\.[\w-]+)?\.[cm]?[jt]s|cypress\.json)$/,
   webdriverio: jsConfigOf('wdio', 'conf'),
   node: /^node\.config\.json$/,
   bun: /^bunfig\.toml$/,
