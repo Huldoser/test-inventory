@@ -27,7 +27,16 @@ function versionPackages(framework: Exclude<Framework, 'node' | 'bun'>): string[
  * alone is often left over in projects that moved to Jest, or comes with type packages.
  */
 function runnerPackages(framework: Exclude<Framework, 'node' | 'bun'>): string[] {
-  return framework === 'jasmine' ? ['jasmine', 'karma-jasmine'] : [PACKAGES[framework]];
+  switch (framework) {
+    case 'jasmine':
+      return ['jasmine', 'karma-jasmine'];
+    case 'vitest':
+      return ['vitest', '@effect/vitest'];
+    case 'jest':
+      return ['jest', '@jest/globals', '@fast-check/jest'];
+    default:
+      return [PACKAGES[framework]];
+  }
 }
 
 /** Each framework's name in messages. */
@@ -272,25 +281,30 @@ function bunVersion(root: string): DetectedVersion | null {
 }
 
 /** Config file names of each runner. A Vite config alone doesn't count, as Vite apps without Vitest have one. */
+const TEST_FILE_SUFFIX = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
+const jsConfigOf = (runner: string, kind = 'config') =>
+  new RegExp(`^${runner}(?:[.-]\\w+)*[.-]${kind}(?:\\.[\\w-]+)?\\.[cm]?[jt]s$`);
 const CONFIG_NAMES: Record<Framework, RegExp> = {
-  playwright: /^playwright\.config\.[cm]?[jt]s$/,
-  vitest: /^vitest\.config\.[cm]?[jt]s$/,
-  jest: /^jest\.config\.([cm]?[jt]s|json)$/,
+  playwright: jsConfigOf('playwright'),
+  vitest: /^(?:vitest(?:[.-]\w+)*[.-]config(?:\.[\w-]+)?\.[cm]?[jt]s|vitest\.workspace\.(?:[cm]?[jt]s|json))$/,
+  jest: /^jest(?:[.-]\w+)*[.-]config(?:\.[\w-]+)?\.(?:[cm]?[jt]s|json)$/,
   mocha: /^\.mocharc\.([cm]?js|ya?ml|jsonc?)$/,
-  // Matched against the path, not only the name: Jasmine's config is in spec/support.
-  jasmine: /(^|\/)spec\/support\/jasmine\.(m?js|json)$/,
-  cypress: /^cypress\.config\.[cm]?[jt]s$/,
-  webdriverio: /^wdio\.conf\.[cm]?[jt]s$/,
+  // Matched against the path, not only the name: Jasmine's config is in spec/support or a standalone jasmine.json.
+  jasmine: /(^|\/)(?:spec\/support\/jasmine\.(?:m?js|json)|jasmine\.json)$/,
+  cypress: /^(?:cypress(?:[.-]\w+)*[.-]config(?:\.[\w-]+)?\.[cm]?[jt]s|cypress\.json)$/,
+  webdriverio: jsConfigOf('wdio', 'conf'),
   node: /^node\.config\.json$/,
   bun: /^bunfig\.toml$/,
 };
 
 /**
  * Whether a file is a runner's config. A `bunfig.toml` counts only with a `[test]` table, as projects that run another
- * runner keep one for Bun's installs.
+ * runner keep one for Bun's installs. Test files named after a config (such as `vitest.config.test.ts`) never count.
  */
 function isConfig(root: string, file: string, framework: Framework): boolean {
-  if (!CONFIG_NAMES[framework].test(framework === 'jasmine' ? file : path.basename(file))) return false;
+  const base = path.basename(file);
+  if (TEST_FILE_SUFFIX.test(base)) return false;
+  if (!CONFIG_NAMES[framework].test(framework === 'jasmine' ? file : base)) return false;
   // A file that can't be read gives null, which holds no table.
   return framework !== 'bun' || /^\s*\[test\]/m.test(String(readText(path.join(root, file))));
 }
@@ -348,19 +362,23 @@ function declares(manifest: string, framework: Framework): boolean {
 }
 
 /**
- * The runner a project uses, for a scan without `framework`: the one whose package a package.json in the root or a
- * folder below it, outside `ignore`, lists, or whose config is there. Only when none is found there do the package.json files above the
- * root count, as a monorepo may declare its runner once at its top. Throws an `OptionsError` when the project uses
- * none of them or several, naming what it found.
+ * All runners a project uses: those whose package a package.json in the root or a folder below it, outside `ignore`,
+ * lists, or whose config is there. Only when none is found there do the package.json files above the root count, as a
+ * monorepo may declare its runner once at its top.
  */
-export function detectFramework(root: string, ignore: readonly string[]): Framework {
+export function detectFrameworks(root: string, ignore: readonly string[]): Framework[] {
   const below = globSync(
     [
       '**/package.json',
       '**/*.config.*',
+      '**/*-config.*',
+      '**/*.conf.*',
+      '**/*-conf.*',
+      '**/vitest.workspace.*',
       '**/.mocharc.*',
       '**/spec/support/jasmine.*',
-      '**/wdio.conf.*',
+      '**/jasmine.json',
+      '**/cypress.json',
       '**/node.config.json',
       '**/bunfig.toml',
     ],
@@ -374,12 +392,21 @@ export function detectFramework(root: string, ignore: readonly string[]): Framew
     .slice(1)
     .map((folder) => path.join(folder, 'package.json'));
   const all = ['playwright', 'vitest', 'jest', 'mocha', 'jasmine', 'cypress', 'webdriverio', 'node', 'bun'] as const;
-  let found: Framework[] = all.filter(
+  const found: Framework[] = all.filter(
     (framework) =>
       below.some((file) => isConfig(root, file, framework)) ||
       manifests.some((manifest) => declares(manifest, framework)),
   );
-  if (found.length === 0) found = all.filter((framework) => above.some((manifest) => declares(manifest, framework)));
+  if (found.length > 0) return found;
+  return all.filter((framework) => above.some((manifest) => declares(manifest, framework)));
+}
+
+/**
+ * The runner a project uses, for a scan without `framework`. Throws an `OptionsError` when the project uses none of
+ * them or several, naming what it found.
+ */
+export function detectFramework(root: string, ignore: readonly string[]): Framework {
+  const found = detectFrameworks(root, ignore);
   if (found.length === 1) return found[0];
   if (found.length === 0) {
     throw new OptionsError(

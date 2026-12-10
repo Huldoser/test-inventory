@@ -34,6 +34,7 @@ The site's version label identifies the core package used to build these pages. 
 | SARIF 2.1.0 output (`--format sarif`, `formatSarif`, `formatDiffSarif`)                 | 0.15.0             | Not an MCP feature |
 | Custom assertion helpers (`--assertion-helper`, `assertionHelpers`)                     | 0.15.0             | 0.15.0             |
 | Cross-runner fixed-wait detection and unawaited async assertions                        | 0.16.0             | 0.16.0             |
+| Multi-runner workspace scan (`--all`, `scanWorkspace`, `discoverRunners`)               | 0.17.0             | —                  |
 
 These are introduction versions, not recommendations to install old releases. Later fixes improve correctness within
 each feature. See the [core changelog](/changelog) and [MCP changelog](https://github.com/Huldoser/test-inventory-mcp/blob/main/CHANGELOG.md)

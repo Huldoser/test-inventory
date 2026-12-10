@@ -37,6 +37,7 @@ See the configuration limits of [Playwright](/frameworks/playwright#configuratio
 | Option                        | Meaning                                                                                                                                                                                                                                       |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--framework <name>`          | `playwright`, `vitest`, `jest`, `mocha`, `jasmine`, `cypress`, `webdriverio`, `node` or `bun`. One run reads one framework. Default: the one the project uses; see [framework](#framework).                                                   |
+| `--all`                       | Discover every test runner under `--root`, scan each, and write a combined workspace inventory (or combined `--format commands`, `jsonl`, or `sarif` output). Cannot be combined with `--framework` or `--framework-version`.                 |
 | `--root <dir>`                | The project root. Paths in the output are relative to it. Default: the current folder.                                                                                                                                                        |
 | `--ignore <glob>`             | Leave out matching files. Can be given more than once.                                                                                                                                                                                        |
 | `--framework-version <x.y.z>` | Apply the rules of this version instead of the one read from the project.                                                                                                                                                                     |
@@ -192,8 +193,15 @@ A `vite.config.*` alone doesn't count, as Vite apps without Vitest have one, and
 nothing is found there are the `package.json` files above the root read, as a monorepo may list its runner once at the
 top.
 
-When the project uses several runners, such as Playwright for end-to-end tests and Vitest for unit tests, or none of
-them, the command stops with exit code 2 and names what it found. Scan once per runner, each with its `--framework`.
+When the project uses several runners, such as Playwright for end-to-end tests and Vitest for unit tests, pass `--all`
+to scan every detected runner in one command (or pass `--framework` once per runner):
+
+```sh
+git diff --name-only origin/main... | npx test-inventory --all --related - --format commands
+```
+
+Without `--all` or `--framework`, when the project uses several runners or none of them, the command stops with exit
+code 2 and names what it found.
 
 ## Framework version
 
