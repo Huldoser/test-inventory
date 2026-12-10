@@ -85,10 +85,19 @@ function changed(before: TestRecord, after: TestRecord, hashesComparable: boolea
       if (
         LOCATION.has(key) ||
         (!hashesComparable &&
-          ['bodyHash', 'dependencyHash', 'assertionCount', 'weakAssertionCount', 'vacuousAssertionCount'].includes(key))
+          [
+            'bodyHash',
+            'dependencyHash',
+            'fixedWaits',
+            'assertionCount',
+            'weakAssertionCount',
+            'vacuousAssertionCount',
+            'unawaitedAssertionCount',
+          ].includes(key))
       )
         return false;
-      if (key === 'hasAssertionCall' && (before[key] === null || after[key] === null)) return false;
+      if ((key === 'hasAssertionCall' || key === 'fixedWaits') && (before[key] === null || after[key] === null))
+        return false;
       if (key === 'tags') return stable([...before.tags].sort()) !== stable([...after.tags].sort());
       if (key === 'annotations' || key === 'steps') {
         const content = (test: TestRecord) =>

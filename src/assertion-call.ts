@@ -1,5 +1,7 @@
 import type { CallExpression, Expression, IdentifierReference, Node } from 'oxc-parser';
 import { childNodes, propertyName, unwrap, type FunctionNode } from './ast.ts';
+import { moduleBinding } from './frameworks/bindings.ts';
+import type { Framework } from './types.ts';
 import type { Values } from './values.ts';
 
 const ASSERTION_MODULES = new Set([
@@ -10,8 +12,85 @@ const ASSERTION_MODULES = new Set([
   'bun:test',
   'chai',
 ]);
-const EXPECT_CALLS = new Set(['soft', 'poll', 'element']);
 const EXPECT_META = new Set(['hasAssertions', 'assertions']);
+const NODE_ASYNC_METHODS = new Set(['rejects', 'doesNotReject']);
+const PLAYWRIGHT_ASYNC_MATCHERS = new Set([
+  'toBeAttached',
+  'toBeChecked',
+  'toBeDisabled',
+  'toBeEditable',
+  'toBeEmpty',
+  'toBeEnabled',
+  'toBeFocused',
+  'toBeHidden',
+  'toBeInViewport',
+  'toBeOK',
+  'toBeVisible',
+  'toContainClass',
+  'toContainText',
+  'toHaveAccessibleDescription',
+  'toHaveAccessibleErrorMessage',
+  'toHaveAccessibleName',
+  'toHaveAttribute',
+  'toHaveClass',
+  'toHaveCount',
+  'toHaveCSS',
+  'toHaveId',
+  'toHaveJSProperty',
+  'toHaveRole',
+  'toHaveScreenshot',
+  'toHaveText',
+  'toHaveTitle',
+  'toHaveURL',
+  'toHaveValue',
+  'toHaveValues',
+  'toMatchAriaSnapshot',
+  'toPass',
+]);
+const WDIO_ASYNC_MATCHERS = new Set([
+  'toBeDisplayed',
+  'toBeDisplayedInViewport',
+  'toBeExisting',
+  'toExist',
+  'toBePresent',
+  'toBeClickable',
+  'toBeEnabled',
+  'toBeDisabled',
+  'toBeFocused',
+  'toBeSelected',
+  'toBeChecked',
+  'toHaveAttribute',
+  'toHaveAttributeContaining',
+  'toHaveAttr',
+  'toHaveAttrContaining',
+  'toHaveChildren',
+  'toHaveElementClass',
+  'toHaveElementClassContaining',
+  'toHaveElementProperty',
+  'toHaveElementPropertyContaining',
+  'toHaveHref',
+  'toHaveHrefContaining',
+  'toHaveLink',
+  'toHaveLinkContaining',
+  'toHaveId',
+  'toHaveText',
+  'toHaveTextContaining',
+  'toHaveValue',
+  'toHaveValueContaining',
+  'toHaveStyle',
+  'toHaveSize',
+  'toHaveHTML',
+  'toHaveHTMLContaining',
+  'toHaveTitle',
+  'toHaveTitleContaining',
+  'toHaveUrl',
+  'toHaveUrlContaining',
+  'toHaveClipboardText',
+  'toHaveComputedLabel',
+  'toHaveComputedRole',
+  'toBeElementsArrayOfSize',
+]);
+const VITEST_ASYNC_MATCHERS = new Set(['toMatchFileSnapshot']);
 
 // Chai's assert interface is also exported by Vitest. Project extensions and Function methods are opaque.
 const CHAI_METHODS = new Set(
@@ -102,8 +181,10 @@ type Target =
   | 'nodeAssert'
   | 'assert'
   | 'expect'
+  | 'expectAsync'
   | 'expectCall'
   | 'expectPoll'
+  | 'expectElement'
   | 'expectMeta'
   | 'nodeMethod'
   | 'chaiMethod'
@@ -149,17 +230,17 @@ function assertionTarget(
 ): Target {
   const node = unwrap(expression);
   if (node.type === 'Identifier') {
-    const source = values.importSource(node.name, scopes);
-    if (source === null) {
+    const binding = moduleBinding(node.name, values, scopes);
+    if (binding === null) {
       const declaration = values.declarationOf(node.name, scopes);
-      if (!declaration) return node.name === 'expect' ? 'expect' : null;
+      if (!declaration) return node.name === 'expect' ? 'expect' : node.name === 'expectAsync' ? 'expectAsync' : null;
       return declaration.type === 'VariableDeclarator' &&
         declaration.init !== null &&
         isConfiguredExpect(declaration.init, values, scopes, extraPackages)
         ? 'expect'
         : null;
     }
-    const imported = values.importedName(node.name, scopes);
+    const { source, imported } = binding;
     if (NODE_ASSERT.has(source)) {
       if (imported === null) return 'nodeNamespace';
       if (imported === 'default' || imported === 'strict') return 'nodeAssert';
@@ -181,7 +262,8 @@ function assertionTarget(
   if (base === 'assert' && CHAI_METHODS.has(key)) return 'chaiMethod';
   if (base === 'expect') {
     if (key === 'poll') return 'expectPoll';
-    if (EXPECT_CALLS.has(key)) return 'expectCall';
+    if (key === 'element') return 'expectElement';
+    if (key === 'soft') return 'expectCall';
     if (EXPECT_META.has(key)) return 'expectMeta';
   }
   return null;
@@ -202,7 +284,8 @@ function classifyTarget(
     if (base.type === 'Identifier' && base.name === 'expect') {
       const key = propertyName(node);
       if (key === 'poll') return 'expectPoll';
-      if (key !== null && EXPECT_CALLS.has(key)) return 'expectCall';
+      if (key === 'element') return 'expectElement';
+      if (key === 'soft') return 'expectCall';
     }
   }
   return null;
@@ -311,39 +394,68 @@ function isVacuousExpect(
   }
 }
 
-function classifyExpectMatcher(
+interface ExpectMatcherChain {
+  baseTarget: 'expect' | 'expectAsync' | 'expectCall' | 'expectPoll' | 'expectElement';
+  baseCall: CallExpression;
+  matcher: string;
+  negated: boolean;
+  asyncModifier: boolean;
+}
+
+function readExpectMatcherChain(
   call: CallExpression,
   values: Values,
   scopes: readonly Node[],
   extraPackages?: ReadonlySet<string>,
-): AssertionClassification {
+): ExpectMatcherChain | null {
   const callee = unwrap(call.callee);
-  if (callee.type !== 'MemberExpression') return NONE;
+  if (callee.type !== 'MemberExpression') return null;
   const matcher = propertyName(callee);
-  if (matcher === null) return NONE;
+  if (matcher === null) return null;
   let current: Expression = unwrap(callee.object);
   let negated = false;
   let asyncModifier = false;
   while (current.type === 'MemberExpression') {
     const mod = propertyName(current);
     if (mod === 'not') negated = !negated;
-    else if (mod === 'resolves' || mod === 'rejects') asyncModifier = true;
-    else if (mod === null || !CHAI_CHAIN.has(mod)) return NONE;
+    else if (mod === 'resolves' || mod === 'rejects' || mod === 'eventually') asyncModifier = true;
+    else if (mod === null || !CHAI_CHAIN.has(mod)) return null;
     current = unwrap(current.object);
   }
-  if (current.type !== 'CallExpression' || current.optional) return NONE;
+  if (current.type !== 'CallExpression' || current.optional) return null;
   const baseTarget = classifyTarget(current.callee, values, scopes, extraPackages);
-  if (baseTarget !== 'expect' && baseTarget !== 'expectCall' && baseTarget !== 'expectPoll') return NONE;
-  const subject = argExpression(current, 0);
+  if (
+    baseTarget !== 'expect' &&
+    baseTarget !== 'expectAsync' &&
+    baseTarget !== 'expectCall' &&
+    baseTarget !== 'expectPoll' &&
+    baseTarget !== 'expectElement'
+  ) {
+    return null;
+  }
+  return { baseTarget, baseCall: current, matcher, negated, asyncModifier };
+}
+
+function classifyExpectMatcher(
+  call: CallExpression,
+  values: Values,
+  scopes: readonly Node[],
+  extraPackages?: ReadonlySet<string>,
+): AssertionClassification {
+  const chain = readExpectMatcherChain(call, values, scopes, extraPackages);
+  if (!chain) return NONE;
+  const subject = argExpression(chain.baseCall, 0);
   const expected = argExpression(call, 0);
   if (
-    !asyncModifier &&
-    baseTarget !== 'expectPoll' &&
-    isVacuousExpect(matcher, negated, subject, expected, values, scopes)
+    !chain.asyncModifier &&
+    chain.baseTarget !== 'expectAsync' &&
+    chain.baseTarget !== 'expectPoll' &&
+    chain.baseTarget !== 'expectElement' &&
+    isVacuousExpect(chain.matcher, chain.negated, subject, expected, values, scopes)
   ) {
     return { count: 0, weak: 0, vacuous: 1 };
   }
-  const weak = negated ? WEAK_NEGATED_MATCHERS.has(matcher) : WEAK_POSITIVE_MATCHERS.has(matcher);
+  const weak = chain.negated ? WEAK_NEGATED_MATCHERS.has(chain.matcher) : WEAK_POSITIVE_MATCHERS.has(chain.matcher);
   return { count: 0, weak: weak ? 1 : 0, vacuous: 0 };
 }
 
@@ -404,6 +516,11 @@ function isCustomAssertionHelper(call: CallExpression, helpers?: ReadonlySet<str
   return false;
 }
 
+function assertMethodName(callee: Expression, values: Values, scopes: readonly Node[]): string | null {
+  if (callee.type === 'MemberExpression') return propertyName(callee);
+  return (moduleBinding((callee as IdentifierReference).name, values, scopes) as { imported: string }).imported;
+}
+
 /** Classifies a single CallExpression inside a test body for assertion counts, weak matchers and vacuous checks. */
 export function classifyAssertionCall(
   call: CallExpression,
@@ -414,20 +531,52 @@ export function classifyAssertionCall(
 ): AssertionClassification {
   if (call.optional) return NONE;
   const api = classifyTarget(call.callee, values, scopes, extraPackages);
-  if (api === 'expect' || api === 'expectCall' || api === 'expectPoll') return { count: 1, weak: 0, vacuous: 0 };
+  if (
+    api === 'expect' ||
+    api === 'expectAsync' ||
+    api === 'expectCall' ||
+    api === 'expectPoll' ||
+    api === 'expectElement'
+  ) {
+    return { count: 1, weak: 0, vacuous: 0 };
+  }
   if (api === 'nodeAssert') return classifyAssertCall(null, call, values, scopes);
   if (api === 'nodeMethod' || api === 'chaiMethod') {
-    const callee = unwrap(call.callee);
-    const method =
-      callee.type === 'MemberExpression'
-        ? propertyName(callee)
-        : values.importedName((callee as IdentifierReference).name, scopes);
-    return classifyAssertCall(method, call, values, scopes);
+    return classifyAssertCall(assertMethodName(unwrap(call.callee), values, scopes), call, values, scopes);
   }
   if (isCypressAssertion(call, values, scopes) || isCustomAssertionHelper(call, assertionHelpers)) {
     return { count: 1, weak: 0, vacuous: 0 };
   }
   return classifyExpectMatcher(call, values, scopes, extraPackages);
+}
+
+/** Whether a call returns a promise from a recognized async assertion that must be awaited or returned. */
+export function isAsyncAssertionCall(
+  call: CallExpression,
+  framework: Framework,
+  values: Values,
+  scopes: readonly Node[],
+  extraPackages?: ReadonlySet<string>,
+): boolean {
+  const api = classifyTarget(call.callee, values, scopes, extraPackages);
+  if (api === 'nodeMethod') {
+    const method = assertMethodName(unwrap(call.callee), values, scopes);
+    return method !== null && NODE_ASYNC_METHODS.has(method);
+  }
+  const chain = readExpectMatcherChain(call, values, scopes, extraPackages);
+  if (!chain) return false;
+  if (
+    chain.asyncModifier ||
+    chain.baseTarget === 'expectAsync' ||
+    chain.baseTarget === 'expectPoll' ||
+    chain.baseTarget === 'expectElement'
+  ) {
+    return true;
+  }
+  if (framework === 'playwright') return PLAYWRIGHT_ASYNC_MATCHERS.has(chain.matcher);
+  if (framework === 'webdriverio') return WDIO_ASYNC_MATCHERS.has(chain.matcher);
+  if (framework === 'vitest') return VITEST_ASYNC_MATCHERS.has(chain.matcher);
+  return false;
 }
 
 /** A recognized assertion in the test body, an inspected body free of calls, or an opaque operation. */

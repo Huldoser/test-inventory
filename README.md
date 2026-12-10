@@ -153,7 +153,7 @@ Setup for Cursor, VS Code and other clients is in [test-inventory-mcp](https://g
 - **Project imports only:** local files, tsconfig/config aliases, `#` imports and workspace packages are followed; installed packages in `node_modules` are not.
 - **Declarations by default:** loops and `.each` tables are one record with `caseCount` unless you pass `--expand-cases`.
 - **Check `diagnostics`:** errors indicate parse failures, unresolved imports or unreadable config settings where tests may be missing. See [known limits](https://huldoser.github.io/test-inventory/guide/limits).
-- Playwright reports fixed waits in tests and hooks, and the configured trace, video and screenshot options for each project.
+- All 9 runners report fixed waits and sleeps (`fixedWaits`) and unawaited async assertions (`unawaitedAssertionCount`); Playwright also reports the configured trace, video and screenshot options for each project.
 
 ## Support
 

@@ -67,6 +67,7 @@ export function checkInventory(value: unknown, name: string): Inventory {
               assertionCount: 0,
               weakAssertionCount: 0,
               vacuousAssertionCount: 0,
+              unawaitedAssertionCount: 0,
               ...test,
             }
           : test,

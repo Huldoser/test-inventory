@@ -179,6 +179,30 @@ export function requiredModule(expression: Expression): string | null {
   return argument?.type === 'Literal' && typeof argument.value === 'string' ? argument.value : null;
 }
 
+/** The module specifier and exported name (`null` for a namespace import) bound to `name`, for ESM and CommonJS. */
+export function moduleBinding(
+  name: string,
+  values: FileContext['values'],
+  scopes: readonly Node[],
+): { source: string; imported: string | null } | null {
+  const source = values.importSource(name, scopes);
+  if (source !== null) return { source, imported: values.importedName(name, scopes) };
+  const declaration = values.declarationOf(name, scopes);
+  if (declaration?.type !== 'VariableDeclarator' || !declaration.init) return null;
+  const required = requiredModule(declaration.init);
+  if (required === null) return null;
+  if (declaration.id.type === 'Identifier') return { source: required, imported: 'default' };
+  if (declaration.id.type === 'ObjectPattern') {
+    for (const property of declaration.id.properties) {
+      if (property.type === 'Property' && property.value.type === 'Identifier' && property.value.name === name) {
+        const key = propertyKey(property);
+        if (key !== null) return { source: required, imported: key };
+      }
+    }
+  }
+  return null;
+}
+
 /**
  * What a CommonJS module exports under `name`: `exports.name = value`, `module.exports.name = value` or a key of
  * `module.exports = { ... }`, and for `default`, `module.exports` itself; the last one written wins; null otherwise.

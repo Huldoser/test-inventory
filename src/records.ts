@@ -878,19 +878,16 @@ class RecordBuilder {
       ]),
       meta: Object.keys(meta).length > 0 ? meta : null,
       hooks: addHooks(scopes),
-      fixedWaits:
-        this.options.framework === 'playwright'
-          ? scopes.reduce(
-              (total, { fixedWaits }) => ({
-                perTestMs: total.perTestMs + fixedWaits.perTestMs,
-                sharedHookMs: total.sharedHookMs + fixedWaits.sharedHookMs,
-                hasNonLiteral: total.hasNonLiteral || fixedWaits.hasNonLiteral,
-                hasVariableCount: total.hasVariableCount || fixedWaits.hasVariableCount,
-                traversalLimited: total.traversalLimited || fixedWaits.traversalLimited,
-              }),
-              pending.fixedWaits,
-            )
-          : null,
+      fixedWaits: scopes.reduce(
+        (total, { fixedWaits }) => ({
+          perTestMs: total.perTestMs + fixedWaits.perTestMs,
+          sharedHookMs: total.sharedHookMs + fixedWaits.sharedHookMs,
+          hasNonLiteral: total.hasNonLiteral || fixedWaits.hasNonLiteral,
+          hasVariableCount: total.hasVariableCount || fixedWaits.hasVariableCount,
+          traversalLimited: total.traversalLimited || fixedWaits.traversalLimited,
+        }),
+        pending.fixedWaits,
+      ),
       // Calls in the body and in `beforeEach` hooks run last, so they win over what the describes set.
       ...testRun([
         { run: pending.run, source: 'test' },
@@ -906,6 +903,7 @@ class RecordBuilder {
       assertionCount: pending.assertionCount,
       weakAssertionCount: pending.weakAssertionCount,
       vacuousAssertionCount: pending.vacuousAssertionCount,
+      unawaitedAssertionCount: pending.unawaitedAssertionCount,
       expectCount: pending.expectCount,
       expectedAssertions: pending.expectedAssertions,
       expectsAssertions: pending.expectsAssertions,
