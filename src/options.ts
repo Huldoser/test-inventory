@@ -49,6 +49,22 @@ export interface ScanOptions {
 }
 
 /** @inline */
+export interface DiscoverRunnersOptions {
+  /** The project root. Defaults to the current directory. */
+  root?: string;
+  /** Glob patterns to leave out, in addition to `node_modules` and `.git`. */
+  ignore?: string[];
+}
+
+/** @inline */
+export interface WorkspaceScanOptions extends Omit<ScanOptions, 'framework' | 'frameworkVersion'> {
+  /**
+   * The runners to scan. Without it, every runner `discoverRunners()` finds under `root`.
+   */
+  frameworks?: Framework[];
+}
+
+/** @inline */
 export interface ScanSourceOptions {
   code: string;
   /** Path of the file from the project root, used in the output and in ids. */
@@ -108,6 +124,13 @@ export function checkFramework(value: unknown, option: string): Framework {
     throw invalid(option, `${names.slice(0, -1).join(', ')} or ${names.at(-1) as string}`);
   }
   return value as Framework;
+}
+
+export function checkFrameworks(value: unknown, option: string): Framework[] {
+  if (!Array.isArray(value) || value.length === 0) {
+    throw invalid(option, 'a non-empty array of framework names');
+  }
+  return [...new Set(value.map((item) => checkFramework(item, option)))];
 }
 
 export function checkComments(value: unknown, option: string): CommentsMode {

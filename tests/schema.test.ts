@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { Ajv, type SchemaObject } from 'ajv';
 import { describe, expect, it } from 'vitest';
-import { diffSchemaPath, generateSchema, schemaPath } from '../scripts/schema.ts';
-import { diffInventories } from '../src/index.ts';
+import { diffSchemaPath, generateSchema, schemaPath, workspaceSchemaPath } from '../scripts/schema.ts';
+import { diffInventories, scanWorkspace } from '../src/index.ts';
 import { PLAYWRIGHT_IMPORT, scanPlaywright, schema, strictSchema } from './helpers.ts';
+import { PLAYWRIGHT_PACKAGE, project } from './project.ts';
 
 const validate = new Ajv({ allErrors: true }).compile(schema);
 const validateStrict = new Ajv({ allErrors: true }).compile(strictSchema);
@@ -23,6 +24,21 @@ describe('schema/diff-v1.json', () => {
     const validateDiff = new Ajv({ allErrors: true }).compile(JSON.parse(written));
     expect(validateDiff(diffInventories(output, output))).toBe(true);
     expect(validateDiff({ schemaVersion: 1, changes: [] })).toBe(false);
+  }, 20_000);
+});
+
+describe('schema/workspace-v1.json', () => {
+  it('is generated from WorkspaceInventory and validates a workspace scan', async () => {
+    const written = readFileSync(workspaceSchemaPath, 'utf8');
+    expect(written).toBe(generateSchema('workspace'));
+    const validateWorkspace = new Ajv({ allErrors: true }).compile(JSON.parse(written));
+    const root = project({
+      'package.json': PLAYWRIGHT_PACKAGE,
+      'playwright.config.ts': 'export default {};\n',
+      'orders.spec.ts': `${PLAYWRIGHT_IMPORT}\ntest('cancels an open limit order', async () => {});\n`,
+    });
+    expect(validateWorkspace(await scanWorkspace({ root }))).toBe(true);
+    expect(validateWorkspace({ schemaVersion: 1, inventories: [] })).toBe(false);
   }, 20_000);
 });
 

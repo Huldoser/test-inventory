@@ -16,6 +16,7 @@ const FILES = [
   'git-diff.ts',
   'sarif.ts',
   'run-commands.ts',
+  'workspace.ts',
 ];
 const src = path.resolve(import.meta.dirname, '../../src');
 

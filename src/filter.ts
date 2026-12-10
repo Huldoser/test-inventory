@@ -2,7 +2,8 @@ import path from 'node:path';
 import { globRelated } from './module-globs.ts';
 import { checkObject, OptionsError } from './options.ts';
 import { summarize } from './summary.ts';
-import type { Inventory, TestRecord, TestState } from './types.ts';
+import type { Inventory, TestRecord, TestState, WorkspaceInventory } from './types.ts';
+import { workspaceSummary } from './workspace.ts';
 
 /** @inline */
 export interface InventoryFilter {
@@ -29,6 +30,11 @@ export interface InventoryFilter {
 /** An inventory whose test records have only `id` and the keys picked with `pickTestFields()`. */
 export type PickedInventory<K extends keyof TestRecord> = Omit<Inventory, 'tests'> & {
   tests: Pick<TestRecord, 'id' | K>[];
+};
+
+/** A workspace inventory whose test records have only `id` and the keys picked with `pickTestFields()`. */
+export type PickedWorkspaceInventory<K extends keyof TestRecord> = Omit<WorkspaceInventory, 'inventories'> & {
+  inventories: PickedInventory<K>[];
 };
 
 const STATES: readonly TestState[] = ['active', 'skip', 'fixme', 'todo', 'expectedToFail', 'notLoaded'];
@@ -193,16 +199,8 @@ export function matcher(filter: InventoryFilter): (test: TestRecord) => boolean 
       ((test as Partial<TestRecord>).dependencyGlobs ?? []).some(relatedGroup));
 }
 
-/**
- * Keeps the tests that pass every condition of the filter; a list keeps a test that has any of its values. The
- * result describes only those tests: their files, the describes around them, their diagnostics, and a summary
- * counted over them. Files without any tests stay, with their diagnostics, since tests may be missing from them.
- * `summary.fileCount` stays the number of files scanned.
- *
- * Throws a `TypeError` for an invalid filter.
- */
-export function filterInventory(inventory: Inventory, filter: InventoryFilter): Inventory {
-  const tests = inventory.tests.filter(matcher(filter));
+function filterOne(inventory: Inventory, match: (test: TestRecord) => boolean): Inventory {
+  const tests = inventory.tests.filter(match);
   const testIds = new Set(tests.map((test) => test.id));
   const parents = new Map(inventory.suites.map((suite) => [suite.id, suite.parentId]));
   const suiteIds = new Set<string>();
@@ -226,6 +224,30 @@ export function filterInventory(inventory: Inventory, filter: InventoryFilter): 
   return { ...inventory, summary, files, suites, tests, diagnostics };
 }
 
+/**
+ * Keeps the tests that pass every condition of the filter; a list keeps a test that has any of its values. The
+ * result describes only those tests: their files, the describes around them, their diagnostics, and a summary
+ * counted over them. Files without any tests stay, with their diagnostics, since tests may be missing from them.
+ * `summary.fileCount` stays the number of files scanned.
+ *
+ * Accepts either a single `Inventory` or a `WorkspaceInventory`.
+ *
+ * Throws a `TypeError` for an invalid filter.
+ */
+export function filterInventory(inventory: Inventory, filter: InventoryFilter): Inventory;
+export function filterInventory(workspace: WorkspaceInventory, filter: InventoryFilter): WorkspaceInventory;
+export function filterInventory(
+  inventory: Inventory | WorkspaceInventory,
+  filter: InventoryFilter,
+): Inventory | WorkspaceInventory {
+  const match = matcher(filter);
+  if ('inventories' in inventory) {
+    const inventories = inventory.inventories.map((item) => filterOne(item, match));
+    return { ...inventory, summary: workspaceSummary(inventories, inventory.summary.fileCount), inventories };
+  }
+  return filterOne(inventory, match);
+}
+
 /** Checks the keys to pick and returns them after `id`, each once. */
 export function checkFields(fields: unknown): (keyof TestRecord)[] {
   if (!Array.isArray(fields) || fields.length === 0) {
@@ -240,19 +262,42 @@ export function checkFields(fields: unknown): (keyof TestRecord)[] {
   return [...new Set(['id', ...(fields as (keyof TestRecord)[])])] as (keyof TestRecord)[];
 }
 
+function pickOne<K extends keyof TestRecord>(
+  inventory: Inventory,
+  keys: readonly (keyof TestRecord)[],
+): PickedInventory<K> {
+  const tests = inventory.tests.map(
+    (test) => Object.fromEntries(keys.map((key) => [key, test[key]])) as Pick<TestRecord, 'id' | K>,
+  );
+  return { ...inventory, tests };
+}
+
 /**
  * Leaves only `id` and the given keys on each test record, in that order, to make the output smaller. Suites,
  * diagnostics and the summary are unchanged. The result no longer matches the JSON Schema, which requires every key.
+ *
+ * Accepts either a single `Inventory` or a `WorkspaceInventory`.
  *
  * Throws a `TypeError` for a key that test records don't have.
  */
 export function pickTestFields<K extends keyof TestRecord>(
   inventory: Inventory,
   fields: readonly K[],
-): PickedInventory<K> {
+): PickedInventory<K>;
+export function pickTestFields<K extends keyof TestRecord>(
+  workspace: WorkspaceInventory,
+  fields: readonly K[],
+): PickedWorkspaceInventory<K>;
+export function pickTestFields<K extends keyof TestRecord>(
+  inventory: Inventory | WorkspaceInventory,
+  fields: readonly K[],
+): PickedInventory<K> | PickedWorkspaceInventory<K> {
   const keys = checkFields(fields);
-  const tests = inventory.tests.map(
-    (test) => Object.fromEntries(keys.map((key) => [key, test[key]])) as Pick<TestRecord, 'id' | K>,
-  );
-  return { ...inventory, tests };
+  if ('inventories' in inventory) {
+    return {
+      ...inventory,
+      inventories: inventory.inventories.map((item) => pickOne<K>(item, keys)),
+    };
+  }
+  return pickOne<K>(inventory, keys);
 }

@@ -10,7 +10,7 @@ For a complete runnable file, use the [library workflow](/guide/workflows#comple
 Feature-specific minimum versions are listed in [compatibility](/guide/compatibility).
 
 ```ts
-import { filterInventory, pickTestFields, scan, scanSource } from 'test-inventory';
+import { discoverRunners, filterInventory, pickTestFields, scan, scanSource, scanWorkspace } from 'test-inventory';
 ```
 
 ## scan
@@ -33,6 +33,35 @@ const inventory = await scan({
 
 const skipped = inventory.tests.filter((test) => test.isSkipped && !test.isConditional);
 console.log(`${skipped.length} tests are always skipped`);
+```
+
+## discoverRunners
+
+Finds every test runner declared under `root` from `package.json` manifests and runner configs, in canonical order.
+Returns an empty array when no supported runner is found.
+
+<!-- types: discoverRunners, DiscoverRunnersOptions -->
+
+```ts
+const runners = discoverRunners({ root: 'apps/trading-platform' });
+// ['playwright', 'vitest']
+```
+
+## scanWorkspace
+
+Scans every discovered runner under `root` (or the explicit `frameworks` list) and returns a `WorkspaceInventory` with
+combined counts and per-runner inventories. When multiple runners read the same file, cross-runner duplicates and
+`framework-mismatch` noise are dropped from non-owning runners. `filterInventory()`, `pickTestFields()`, `runCommands()`
+and `formatSarif()` all accept a `WorkspaceInventory` directly.
+
+<!-- types: scanWorkspace, WorkspaceScanOptions, WorkspaceInventory -->
+
+```ts
+import { filterInventory, runCommands, scanWorkspace } from 'test-inventory';
+
+const workspace = await scanWorkspace({ root: '.' });
+const affected = filterInventory(workspace, { related: ['packages/shared/pricing.ts'] });
+for (const { command } of runCommands(affected)) console.log(command);
 ```
 
 ## scanSource
@@ -77,7 +106,7 @@ for (const test of fixme.tests) console.log(`${test.relativeFilePath}:${test.lin
 Keeps only `id` and the given keys on each test, as `--fields` does, to make the output smaller. TypeScript knows
 which keys are left.
 
-<!-- types: pickTestFields, PickedInventory -->
+<!-- types: pickTestFields, PickedInventory, PickedWorkspaceInventory -->
 
 ```ts
 const short = pickTestFields(fixme, ['fullName', 'reason']);
@@ -171,8 +200,10 @@ version of the format it understands:
 ```ts
 import schema from 'test-inventory/schema/v1.json' with { type: 'json' };
 import diffSchema from 'test-inventory/schema/diff-v1.json' with { type: 'json' };
+import workspaceSchema from 'test-inventory/schema/workspace-v1.json' with { type: 'json' };
 ```
 
 It is also published at [huldoser.github.io/test-inventory/schema/v1.json](https://huldoser.github.io/test-inventory/schema/v1.json),
-the URL in its `$id`. The diff schema is published at
-[schema/diff-v1.json](https://huldoser.github.io/test-inventory/schema/diff-v1.json).
+the URL in its `$id`. The diff and workspace schemas are published at
+[schema/diff-v1.json](https://huldoser.github.io/test-inventory/schema/diff-v1.json) and
+[schema/workspace-v1.json](https://huldoser.github.io/test-inventory/schema/workspace-v1.json).

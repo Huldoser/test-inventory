@@ -1,0 +1,1724 @@
+{
+  "$id": "https://huldoser.github.io/test-inventory/schema/workspace-v1.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$ref": "#/definitions/WorkspaceInventory",
+  "definitions": {
+    "WorkspaceInventory": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1,
+          "description": "Version of this format. It changes only when a key is removed, renamed or changes meaning."
+        },
+        "tool": {
+          "$ref": "#/definitions/Tool"
+        },
+        "frameworks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Framework"
+          },
+          "description": "The runners scanned, in order."
+        },
+        "summary": {
+          "$ref": "#/definitions/Summary",
+          "description": "Combined counts across every scanned runner."
+        },
+        "inventories": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Inventory"
+          },
+          "description": "One complete inventory per scanned runner, in `frameworks` order."
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "tool",
+        "frameworks",
+        "summary",
+        "inventories"
+      ],
+      "description": "The output of a multi-runner workspace scan (`scanWorkspace()` / `--all`)."
+    },
+    "Tool": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "const": "test-inventory"
+        },
+        "version": {
+          "type": "string",
+          "description": "Version of test-inventory that produced the output."
+        }
+      },
+      "required": [
+        "name",
+        "version"
+      ]
+    },
+    "Framework": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "playwright",
+            "vitest",
+            "jest",
+            "mocha",
+            "jasmine",
+            "cypress",
+            "webdriverio",
+            "node",
+            "bun"
+          ]
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "Summary": {
+      "type": "object",
+      "properties": {
+        "fileCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Test files scanned."
+        },
+        "suiteCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "testCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "activeCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "skipCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "fixmeCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "todoCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "expectedToFailCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "notLoadedCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "onlyCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "conditionalCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "parallelCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "serialCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "parameterizedCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "inLoopCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "inConditionCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "inFunctionCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "typeTestCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "benchmarkCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "diagnosticCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "tagCounts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "description": "Tests per tag."
+        },
+        "annotationCounts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "description": "Tests per annotation type."
+        }
+      },
+      "required": [
+        "fileCount",
+        "suiteCount",
+        "testCount",
+        "activeCount",
+        "skipCount",
+        "fixmeCount",
+        "todoCount",
+        "expectedToFailCount",
+        "notLoadedCount",
+        "onlyCount",
+        "conditionalCount",
+        "parallelCount",
+        "serialCount",
+        "parameterizedCount",
+        "inLoopCount",
+        "inConditionCount",
+        "inFunctionCount",
+        "typeTestCount",
+        "benchmarkCount",
+        "diagnosticCount",
+        "tagCounts",
+        "annotationCounts"
+      ],
+      "description": "Counts over the whole scan. Each test count uses the same definition as the matching test key."
+    },
+    "Inventory": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1,
+          "description": "Version of this format. It changes only when a key is removed, renamed or changes meaning."
+        },
+        "tool": {
+          "$ref": "#/definitions/Tool"
+        },
+        "framework": {
+          "$ref": "#/definitions/Framework",
+          "description": "The framework the scan was run for."
+        },
+        "frameworkVersion": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Read from the project, or given with `--framework-version`; null when unknown."
+        },
+        "summary": {
+          "$ref": "#/definitions/Summary"
+        },
+        "configs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ConfigRecord"
+          },
+          "description": "The configs the scanned files use, sorted by path."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FileRecord"
+          },
+          "description": "One per scanned file, in the order the files were scanned."
+        },
+        "suites": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SuiteRecord"
+          }
+        },
+        "tests": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TestRecord"
+          }
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Diagnostic"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "tool",
+        "framework",
+        "frameworkVersion",
+        "summary",
+        "configs",
+        "files",
+        "suites",
+        "tests",
+        "diagnostics"
+      ],
+      "description": "The output of one scan."
+    },
+    "ConfigRecord": {
+      "type": "object",
+      "properties": {
+        "relativeFilePath": {
+          "type": "string",
+          "description": "Path from the project root, with `/` separators."
+        },
+        "extends": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Files the config takes settings from through imports, such as a shared base config, in the order read."
+        },
+        "projects": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/ProjectRecord"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The projects the config runs tests in: Playwright's `projects`, or one for a config without them; Vitest's, with each browser instance as one; Cypress's testing types, `e2e` and `component`; one for the other runners. Null when the scan can't work them out."
+        }
+      },
+      "required": [
+        "relativeFilePath",
+        "extends",
+        "projects"
+      ],
+      "description": "A runner's config that scanned files use. For Playwright and Vitest, the outermost config at or above the file that runs it, up to the root, else the nearest; for Jest, the one at the root and the projects it names; for the other runners, the one config they read for the whole run. Read as code, never run."
+    },
+    "ProjectRecord": {
+      "type": "object",
+      "properties": {
+        "recording": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/RecordingSettings"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Configured Playwright recording options after project overrides; null when none are set."
+        },
+        "name": {
+          "type": "string",
+          "description": "As the runner names it: `''` for a project without a name."
+        },
+        "testDir": {
+          "type": "string",
+          "description": "The folder the project's test files are found in, from the project root: Playwright's `testDir`, Vitest's `dir`, Jest's `rootDir`, Jasmine's `spec_dir`, Bun's `[test] root`; for the other runners, the config's folder."
+        },
+        "dependencies": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Playwright's projects that run before this one; `[]` for Vitest."
+        }
+      },
+      "required": [
+        "recording",
+        "name",
+        "testDir",
+        "dependencies"
+      ]
+    },
+    "RecordingSettings": {
+      "type": "object",
+      "properties": {
+        "trace": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/RecordingSetting"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "video": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/RecordingSetting"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "screenshot": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/RecordingSetting"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "trace",
+        "video",
+        "screenshot"
+      ]
+    },
+    "RecordingSetting": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "$ref": "#/definitions/MetaValue",
+          "description": "The configured string or options object; null when the expression could not be resolved."
+        },
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Source of an unresolved setting, shortened when long."
+        }
+      },
+      "required": [
+        "value",
+        "source"
+      ]
+    },
+    "MetaValue": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/MetaValue"
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/MetaValue"
+          }
+        }
+      ]
+    },
+    "FileRecord": {
+      "type": "object",
+      "properties": {
+        "relativeFilePath": {
+          "type": "string",
+          "description": "Path from the project root, with `/` separators."
+        },
+        "fileName": {
+          "type": "string"
+        },
+        "config": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The config the file uses, from the project root: the outermost config at or above it that runs it, as the runner started at the root would, else the nearest. Null when there is none."
+        },
+        "hooks": {
+          "$ref": "#/definitions/HookCounts",
+          "description": "Hooks at the top level of the file, which run around every test in it."
+        },
+        "suiteCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "testCount": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "relativeFilePath",
+        "fileName",
+        "config",
+        "hooks",
+        "suiteCount",
+        "testCount"
+      ],
+      "description": "A scanned file, also one that has no tests or could not be read."
+    },
+    "HookCounts": {
+      "type": "object",
+      "properties": {
+        "beforeAll": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "beforeEach": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "afterEach": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "afterAll": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "aroundEach": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Vitest only."
+        },
+        "aroundAll": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Vitest only."
+        }
+      },
+      "required": [
+        "beforeAll",
+        "beforeEach",
+        "afterEach",
+        "afterAll",
+        "aroundEach",
+        "aroundAll"
+      ],
+      "description": "How many hooks of each kind are registered, including by helper functions called there."
+    },
+    "SuiteRecord": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$"
+        },
+        "parentId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The describe around this one; null at the top level."
+        },
+        "bodyHash": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Hash of the describe's own code (hooks, `test.use()`, `describe.configure()`, helpers), ignoring whitespace, comments, and nested tests and describes; null when nothing is left."
+        },
+        "relativeFilePath": {
+          "type": "string",
+          "description": "Path from the project root, with `/` separators."
+        },
+        "fileName": {
+          "type": "string"
+        },
+        "lineStart": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "lineEnd": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "columnStart": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "In UTF-16 code units."
+        },
+        "columnEnd": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "In UTF-16 code units."
+        },
+        "declaredAt": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/DeclaredAt"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where a helper imported from another file writes the describe; the record's location is then the call that registers it. Null for code written in the scanned file."
+        },
+        "title": {
+          "type": "string",
+          "description": "As the runner shows it, tags included."
+        },
+        "titleWithoutTags": {
+          "type": "string",
+          "description": "`title` with `@tag` words removed and spaces tidied."
+        },
+        "hasDynamicTitle": {
+          "type": "boolean",
+          "description": "The title could not be resolved to a fixed string, so `title` holds its source text."
+        },
+        "path": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Titles of the describes around this one and of this one, outermost first."
+        },
+        "isSkipped": {
+          "type": "boolean"
+        },
+        "isFixme": {
+          "type": "boolean",
+          "description": "Playwright only."
+        },
+        "isTodo": {
+          "type": "boolean",
+          "description": "Vitest only."
+        },
+        "isExpectedToFail": {
+          "type": "boolean",
+          "description": "Tests in the describe are expected to fail, as with `test.fail()` in its body. Playwright only."
+        },
+        "isOnly": {
+          "type": "boolean"
+        },
+        "isConditional": {
+          "type": "boolean",
+          "description": "The state applies only when a condition holds."
+        },
+        "condition": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Source text of the condition, shortened when long; null when unconditional."
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hasDynamicReason": {
+          "type": "boolean",
+          "description": "The reason could not be worked out to a string, so `reason` holds its source text."
+        },
+        "isParallel": {
+          "type": "boolean"
+        },
+        "isSerial": {
+          "type": "boolean",
+          "description": "Playwright only."
+        },
+        "isShuffled": {
+          "type": "boolean",
+          "description": "Vitest only."
+        },
+        "isParameterized": {
+          "type": "boolean",
+          "description": "Declared with `.each` or `.for`."
+        },
+        "caseIndex": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "With `expandCases`, which case of its table or pass of its loop the describe is, from 0, as Vitest's `%#` counts; null without `expandCases`, or when the describe isn't one of several."
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "annotations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Annotation"
+          }
+        },
+        "locks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Playwright only."
+        },
+        "meta": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/definitions/MetaValue"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Vitest only; literal values only."
+        },
+        "hooks": {
+          "$ref": "#/definitions/HookCounts",
+          "description": "Hooks registered directly in the describe."
+        },
+        "timeout": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "In milliseconds; null when nothing here sets it."
+        },
+        "isSlow": {
+          "type": "boolean",
+          "description": "Playwright `test.slow()` written in the describe, which triples the timeout of its tests."
+        },
+        "slowCondition": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Source text of the `test.slow()` condition; null when unconditional or not slow."
+        },
+        "retries": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "retryDelay": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Milliseconds between retries: Vitest's from the `retry` object (4.1), Jest's from `waitBeforeRetry` of `jest.retryTimes()` (30.0); null otherwise."
+        },
+        "retryCondition": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Vitest only: source text of the `retry` object's `condition`, a RegExp or a function."
+        },
+        "repeats": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Vitest only: how many times the runner runs each test again after the first run."
+        }
+      },
+      "required": [
+        "id",
+        "parentId",
+        "bodyHash",
+        "relativeFilePath",
+        "fileName",
+        "lineStart",
+        "lineEnd",
+        "columnStart",
+        "columnEnd",
+        "declaredAt",
+        "title",
+        "titleWithoutTags",
+        "hasDynamicTitle",
+        "path",
+        "isSkipped",
+        "isFixme",
+        "isTodo",
+        "isExpectedToFail",
+        "isOnly",
+        "isConditional",
+        "condition",
+        "reason",
+        "hasDynamicReason",
+        "isParallel",
+        "isSerial",
+        "isShuffled",
+        "isParameterized",
+        "caseIndex",
+        "tags",
+        "annotations",
+        "locks",
+        "meta",
+        "hooks",
+        "timeout",
+        "isSlow",
+        "slowCondition",
+        "retries",
+        "retryDelay",
+        "retryCondition",
+        "repeats"
+      ],
+      "description": "A describe block, with what is written on the describe itself. Inherited values are on the tests."
+    },
+    "DeclaredAt": {
+      "type": "object",
+      "properties": {
+        "relativeFilePath": {
+          "type": "string",
+          "description": "The helper's file, from the project root."
+        },
+        "lineStart": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "columnStart": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "In UTF-16 code units."
+        }
+      },
+      "required": [
+        "relativeFilePath",
+        "lineStart",
+        "columnStart"
+      ]
+    },
+    "Annotation": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lineStart": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "type",
+        "description",
+        "lineStart"
+      ]
+    },
+    "TestRecord": {
+      "type": "object",
+      "properties": {
+        "fixedWaits": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/FixedWaits"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Fixed-wait and sleep call-site totals across the test body, hooks and project helpers; null for older saved scans."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$",
+          "description": "Derived from the file path, the describe titles, the title and its position among tests with the same title."
+        },
+        "bodyHash": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Hash of the test body, ignoring whitespace and comments: the test function, one passed by name, or the one a wrapper call receives; null when the test has none of these."
+        },
+        "dependencyHash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$",
+          "description": "Hash of everything the test runs in the project: its call, the hooks, options and code of the file and of every describe around it, and the functions, classes, constants and modules these use, followed through imports. Ignores whitespace and comments. Installed packages are not in it."
+        },
+        "dependencies": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The files that went into `dependencyHash`, the test's own included, sorted, with `/` separators."
+        },
+        "hasUnfollowedDependencies": {
+          "type": "boolean",
+          "description": "Something the test reaches couldn't be followed, so a change there doesn't change `dependencyHash`."
+        },
+        "dependencyGlobs": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "Root-relative Vite module patterns, grouped by call. Within each group a leading ! excludes matching paths."
+        },
+        "unfollowedDependencies": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Where the test reaches what couldn't be followed: the file and line of each place, as `support/venues.ts:2`, sorted; empty when `hasUnfollowedDependencies` is false. A `dependency-not-followed` warning at the place says what it is."
+        },
+        "suiteId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The nearest describe; null outside any describe."
+        },
+        "parentTestId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The test whose body declares this one as a subtest, which `node:test` runs while it runs that test; null for every other test."
+        },
+        "suitePath": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Titles of the describes around the test, and of the tests a subtest is declared in, outermost first."
+        },
+        "relativeFilePath": {
+          "type": "string",
+          "description": "Path from the project root, with `/` separators."
+        },
+        "fileName": {
+          "type": "string"
+        },
+        "lineStart": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "lineEnd": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "columnStart": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "In UTF-16 code units."
+        },
+        "columnEnd": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "In UTF-16 code units."
+        },
+        "declaredAt": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/DeclaredAt"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where a helper imported from another file writes the test; the record's location is then the call that registers it. Null for code written in the scanned file."
+        },
+        "title": {
+          "type": "string",
+          "description": "As the runner shows it, tags included."
+        },
+        "titleWithoutTags": {
+          "type": "string",
+          "description": "`title` with `@tag` words removed and spaces tidied."
+        },
+        "hasDynamicTitle": {
+          "type": "boolean",
+          "description": "The title could not be resolved to a fixed string, so `title` holds its source text."
+        },
+        "fullName": {
+          "type": "string",
+          "description": "`suitePath` and `title` joined with \" > \"."
+        },
+        "isTypeTest": {
+          "type": "boolean",
+          "description": "Declared in a Vitest type test file (`*.test-d.ts`, `*.spec-d.ts`)."
+        },
+        "state": {
+          "$ref": "#/definitions/TestState"
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "True only for state active; false does not establish that the test never executes."
+        },
+        "isSkipped": {
+          "type": "boolean"
+        },
+        "isFixme": {
+          "type": "boolean"
+        },
+        "isTodo": {
+          "type": "boolean"
+        },
+        "isExpectedToFail": {
+          "type": "boolean"
+        },
+        "isNotLoaded": {
+          "type": "boolean",
+          "description": "The runner did not load this test, possibly because its describe failed; a diagnostic at `stateLine` says why."
+        },
+        "isOnly": {
+          "type": "boolean",
+          "description": "The test is selected by a `.only`, following the runner's focus rules."
+        },
+        "isConditional": {
+          "type": "boolean",
+          "description": "The state applies only when a condition holds, as with `test.skip(condition)` or `skipIf`."
+        },
+        "condition": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Source text of the condition, shortened when long; null when unconditional."
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hasDynamicReason": {
+          "type": "boolean",
+          "description": "The reason could not be worked out to a string, so `reason` holds its source text."
+        },
+        "stateSource": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/StateSource"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "null for active tests."
+        },
+        "stateLine": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The line that sets the state; null for active tests."
+        },
+        "isParallel": {
+          "type": "boolean",
+          "description": "Both `isParallel` and `isSerial` false means the framework's default mode."
+        },
+        "isSerial": {
+          "type": "boolean"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "From the test and every describe around it, outermost first, without duplicates."
+        },
+        "annotations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Annotation"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Comment lines directly above the test. By default only filled for tests that are not active."
+        },
+        "locks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "From the test, its describes and the `test.describe.configure()` calls around it. Playwright only."
+        },
+        "meta": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/definitions/MetaValue"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Merged from the describes and the test. Vitest only; literal values only."
+        },
+        "hooks": {
+          "$ref": "#/definitions/HookCounts",
+          "description": "Every hook that runs around the test: those of the file and of each describe around it."
+        },
+        "timeout": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "In milliseconds: the last `test.setTimeout()` in the body or a `beforeEach`, otherwise the nearest describe or file that sets one, otherwise the config. Null when none sets it, so the runner's default applies."
+        },
+        "isSlow": {
+          "type": "boolean",
+          "description": "Playwright `test.slow()` applies: the runner triples the timeout."
+        },
+        "slowCondition": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Source text of the condition of the `test.slow()` that applies; null when unconditional or not slow."
+        },
+        "retries": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Effective retry count from the test, suite, file or config; null when absent or unknown. See retriesSource."
+        },
+        "retryDelay": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Milliseconds between retries: Vitest's from the `retry` object (4.1), Jest's from `waitBeforeRetry` of `jest.retryTimes()` (30.0); null otherwise."
+        },
+        "retryCondition": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Vitest only: source text of the `retry` object's `condition`, a RegExp or a function."
+        },
+        "repeats": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How many times the runner runs the test again after the first run: Vitest's or Bun's `repeats`, or Playwright's `repeatEach` from the config less one."
+        },
+        "timeoutSource": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SettingSource"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where `timeout` comes from; null when nothing sets it. A null `timeout` from the config means the config sets it, but its projects set different values or the value depends on a condition, as in `process.env.CI ? 2 : 0`."
+        },
+        "retriesSource": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SettingSource"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where `retries`, `retryDelay` and `retryCondition` come from, read as `timeoutSource` is."
+        },
+        "repeatsSource": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SettingSource"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where `repeats` comes from, read as `timeoutSource` is."
+        },
+        "timeoutConfigText": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The config's source text for `timeout` when the config sets it under a condition, as in `process.env.CI ? 60_000 : 30_000`, shortened when long; null otherwise."
+        },
+        "retriesConfigText": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The config's source text for `retries`, read as `timeoutConfigText` is."
+        },
+        "repeatsConfigText": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The config's source text for `repeats`, Playwright's `repeatEach`, read as `timeoutConfigText` is."
+        },
+        "fixtures": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Names the test function takes from its context, then those of the `beforeEach`, `afterEach` and `aroundEach` hooks around it, once each. Vitest's own context keys, such as `expect` and `task`, are left out."
+        },
+        "hasAssertionCall": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "True for a recognized assertion call in the body, false for an inspected body free of calls, null when unknown."
+        },
+        "assertionCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Recognized assertion calls written in the body: `expect()`, `assert`, Chai `assert.*` and Cypress `.should()`."
+        },
+        "weakAssertionCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Non-vacuous recognized assertions that check only presence, truthiness or broad type, such as `toBeDefined()`."
+        },
+        "vacuousAssertionCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Recognized assertions that always pass regardless of runtime behavior, such as `expect(true).toBe(true)` or `expect(x).toBe(x)`."
+        },
+        "unawaitedAssertionCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Recognized async assertions called as bare statements without `await`, `return` or promise handling."
+        },
+        "expectCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Calls of `expect()`, `expect.soft()` and `expect.poll()` written in the body, each counted once."
+        },
+        "expectedAssertions": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Vitest `expect.assertions(n)` in the body."
+        },
+        "expectsAssertions": {
+          "type": "boolean",
+          "description": "Vitest `expect.hasAssertions()` in the body."
+        },
+        "hasEmptyBody": {
+          "type": "boolean",
+          "description": "The test function has no statements, comments aside."
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Step"
+          },
+          "description": "Playwright `test.step()` and `test.step.skip()` calls in the body, in source order."
+        },
+        "isBenchmark": {
+          "type": "boolean",
+          "description": "Vitest 5 benchmark: in a benchmark file, or using the `bench` fixture. Plain `vitest` doesn't run it."
+        },
+        "isParameterized": {
+          "type": "boolean",
+          "description": "Declared with `.each` or `.for`, or inside a describe declared with them, so the runner repeats it."
+        },
+        "caseCount": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How many times the runner repeats the test: the cases of its own table times those of each describe table and the passes of each loop around it. Null when the scan can't work out a table or a loop's values, or the test is neither parameterized nor in a loop."
+        },
+        "caseIndex": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "With `expandCases`, which case of its own table, or pass of the innermost loop around it inside its describe, the test is, from 0, as Vitest's `%#` counts; null without `expandCases`, or when the test isn't one of several. The case of a describe table or loop around the describe is the describe's `caseIndex`."
+        },
+        "isInLoop": {
+          "type": "boolean",
+          "description": "Declared inside a loop, `forEach` or `map`."
+        },
+        "isInCondition": {
+          "type": "boolean",
+          "description": "Declared inside `if`, `?:`, `&&`, `switch` or a `catch` block."
+        },
+        "isInFunction": {
+          "type": "boolean",
+          "description": "Declared inside a plain function."
+        },
+        "projects": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Names of the projects that run the test, of the config its file uses, after each project's files and Playwright's `grep` and `grepInvert`. `[]` when no project runs it; null when there is no config, or the scan can't tell."
+        }
+      },
+      "required": [
+        "fixedWaits",
+        "id",
+        "bodyHash",
+        "dependencyHash",
+        "dependencies",
+        "hasUnfollowedDependencies",
+        "dependencyGlobs",
+        "unfollowedDependencies",
+        "suiteId",
+        "parentTestId",
+        "suitePath",
+        "relativeFilePath",
+        "fileName",
+        "lineStart",
+        "lineEnd",
+        "columnStart",
+        "columnEnd",
+        "declaredAt",
+        "title",
+        "titleWithoutTags",
+        "hasDynamicTitle",
+        "fullName",
+        "isTypeTest",
+        "state",
+        "isActive",
+        "isSkipped",
+        "isFixme",
+        "isTodo",
+        "isExpectedToFail",
+        "isNotLoaded",
+        "isOnly",
+        "isConditional",
+        "condition",
+        "reason",
+        "hasDynamicReason",
+        "stateSource",
+        "stateLine",
+        "isParallel",
+        "isSerial",
+        "tags",
+        "annotations",
+        "comments",
+        "locks",
+        "meta",
+        "hooks",
+        "timeout",
+        "isSlow",
+        "slowCondition",
+        "retries",
+        "retryDelay",
+        "retryCondition",
+        "repeats",
+        "timeoutSource",
+        "retriesSource",
+        "repeatsSource",
+        "timeoutConfigText",
+        "retriesConfigText",
+        "repeatsConfigText",
+        "fixtures",
+        "hasAssertionCall",
+        "assertionCount",
+        "weakAssertionCount",
+        "vacuousAssertionCount",
+        "unawaitedAssertionCount",
+        "expectCount",
+        "expectedAssertions",
+        "expectsAssertions",
+        "hasEmptyBody",
+        "steps",
+        "isBenchmark",
+        "isParameterized",
+        "caseCount",
+        "caseIndex",
+        "isInLoop",
+        "isInCondition",
+        "isInFunction",
+        "projects"
+      ],
+      "description": "A test, with the effective values the runner applies, including those inherited from its describes."
+    },
+    "FixedWaits": {
+      "type": "object",
+      "properties": {
+        "perTestMs": {
+          "type": "number",
+          "description": "Resolved milliseconds in the body and per-test hooks, including calls to project helpers."
+        },
+        "sharedHookMs": {
+          "type": "number",
+          "description": "Resolved milliseconds in enclosing beforeAll, afterAll and aroundAll hooks, shared across tests."
+        },
+        "hasNonLiteral": {
+          "type": "boolean",
+          "description": "At least one recognized wait has an unresolved or missing duration."
+        },
+        "hasVariableCount": {
+          "type": "boolean",
+          "description": "A wait occurs under a branch or loop, possibly in a helper called there."
+        },
+        "traversalLimited": {
+          "type": "boolean",
+          "description": "Recursion or the helper traversal budget prevented following a call."
+        }
+      },
+      "required": [
+        "perTestMs",
+        "sharedHookMs",
+        "hasNonLiteral",
+        "hasVariableCount",
+        "traversalLimited"
+      ]
+    },
+    "TestState": {
+      "description": "The state the runner applies to a test, after describes and file-level calls are taken into account. `notLoaded`: the runner refuses to load the file, so none of its tests run. Other values may be added in later releases.",
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "active",
+            "skip",
+            "fixme",
+            "todo",
+            "expectedToFail",
+            "notLoaded"
+          ]
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "StateSource": {
+      "description": "Where a test's state is set: on the test, on a describe around it, at file level, or by a Vitest tag the config defines. Other values may be added in later releases.",
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "test",
+            "suite",
+            "file",
+            "config"
+          ]
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "SettingSource": {
+      "description": "Where a test's run setting comes from: the test, a describe around it, the file, or the config its file uses. Other values may be added in later releases.",
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "test",
+            "suite",
+            "file",
+            "config"
+          ]
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "Step": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "The title, or its source text when it can't be worked out."
+        },
+        "hasDynamicTitle": {
+          "type": "boolean"
+        },
+        "lineStart": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "depth": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "0 for a step directly in the test, 1 for a step inside it, and so on."
+        },
+        "isSkipped": {
+          "type": "boolean",
+          "description": "Declared with `test.step.skip()`."
+        }
+      },
+      "required": [
+        "title",
+        "hasDynamicTitle",
+        "lineStart",
+        "depth",
+        "isSkipped"
+      ]
+    },
+    "Diagnostic": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "$ref": "#/definitions/DiagnosticCode"
+        },
+        "level": {
+          "$ref": "#/definitions/DiagnosticLevel"
+        },
+        "message": {
+          "type": "string",
+          "description": "One sentence describing the problem."
+        },
+        "relativeFilePath": {
+          "type": "string"
+        },
+        "lineStart": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "null for problems with the whole file."
+        },
+        "columnStart": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "null for problems with the whole file."
+        },
+        "testId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The affected test; null when none."
+        },
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Source text involved, shortened when long; null when none."
+        }
+      },
+      "required": [
+        "code",
+        "level",
+        "message",
+        "relativeFilePath",
+        "lineStart",
+        "columnStart",
+        "testId",
+        "source"
+      ]
+    },
+    "DiagnosticCode": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "unresolved-test-import",
+            "parse-error",
+            "read-error",
+            "framework-mismatch",
+            "unresolved-tag",
+            "unresolved-annotation",
+            "unresolved-cases",
+            "unresolved-iterator",
+            "cases-not-expanded",
+            "test-in-loop",
+            "dynamic-title",
+            "duplicate-title",
+            "duplicate-id",
+            "internal-error",
+            "invalid-hook",
+            "invalid-chain",
+            "skip-without-body",
+            "test-without-body",
+            "describe-not-called",
+            "async-describe",
+            "describe-throws",
+            "nested-test",
+            "tag-without-at",
+            "removed-api",
+            "invalid-fixture-argument",
+            "only-in-skipped-describe",
+            "config-may-change-state",
+            "undefined-tag",
+            "symlink-ignored",
+            "invalid-import",
+            "globals-not-enabled",
+            "unknown-framework-version",
+            "unsupported-framework-version",
+            "local-test-object",
+            "state-in-helper",
+            "unresolved-option",
+            "dynamic-reason",
+            "no-files-matched",
+            "unsupported-file",
+            "approximate-framework-version",
+            "test-in-function",
+            "empty-title",
+            "bench-outside-benchmark-file",
+            "config-value-unknown",
+            "file-not-run",
+            "forbidden-only",
+            "dependency-not-followed"
+          ]
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "DiagnosticLevel": {
+      "type": "string",
+      "enum": [
+        "error",
+        "warning"
+      ],
+      "description": "`error`: tests may be missing from the output. `warning`: a value is missing or approximate."
+    }
+  }
+}

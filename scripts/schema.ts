@@ -7,6 +7,7 @@ const root = path.resolve(import.meta.dirname, '..');
 
 export const schemaPath = path.join(root, 'schema', 'v1.json');
 export const diffSchemaPath = path.join(root, 'schema', 'diff-v1.json');
+export const workspaceSchemaPath = path.join(root, 'schema', 'workspace-v1.json');
 
 /** Sets that later releases may add values to; a reader of v1 must accept a value it doesn't know yet. */
 const OPEN_SETS = [
@@ -19,14 +20,19 @@ const OPEN_SETS = [
   'MatchMethod',
 ];
 
-export function generateSchema(kind: 'inventory' | 'diff' = 'inventory'): string {
-  const isDiff = kind === 'diff';
-  const type = isDiff ? 'InventoryDiff' : 'Inventory';
+const SCHEMA_KINDS = {
+  inventory: { type: 'Inventory', file: 'v1' },
+  diff: { type: 'InventoryDiff', file: 'diff-v1' },
+  workspace: { type: 'WorkspaceInventory', file: 'workspace-v1' },
+} as const;
+
+export function generateSchema(kind: keyof typeof SCHEMA_KINDS = 'inventory'): string {
+  const { type, file } = SCHEMA_KINDS[kind];
   const schema = createGenerator({
     path: path.join(root, 'src', 'types.ts'),
     tsconfig: path.join(root, 'tsconfig.json'),
     type,
-    schemaId: `https://huldoser.github.io/test-inventory/schema/${isDiff ? 'diff-v1' : 'v1'}.json`,
+    schemaId: `https://huldoser.github.io/test-inventory/schema/${file}.json`,
     sortProps: false,
     // Readers must ignore keys they don't know, so output that gained a key still validates against v1.
     additionalProperties: true,
@@ -49,4 +55,5 @@ export function generateSchema(kind: 'inventory' | 'diff' = 'inventory'): string
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   writeFileSync(schemaPath, generateSchema());
   writeFileSync(diffSchemaPath, generateSchema('diff'));
+  writeFileSync(workspaceSchemaPath, generateSchema('workspace'));
 }

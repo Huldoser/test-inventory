@@ -1,4 +1,4 @@
-import type { Framework, Inventory } from './types.ts';
+import type { Framework, Inventory, WorkspaceInventory } from './types.ts';
 
 /** A command line that runs some test files of an inventory with their runner, config and projects. */
 export interface RunCommand {
@@ -99,11 +99,14 @@ function commandFor(
 }
 
 /**
- * The commands that run the tests an inventory keeps, as after `filterInventory()` with `related`: one for each config,
- * and for Cypress one for each testing type, with the projects that run the tests, sorted by config. A test whose
- * projects are unknown runs in every project of its config.
+ * The commands that run the tests an inventory (or multi-runner workspace inventory) keeps, as after
+ * `filterInventory()` with `related`: one for each config, and for Cypress one for each testing type, with the projects
+ * that run the tests, sorted by config. A test whose projects are unknown runs in every project of its config.
  */
-export function runCommands(inventory: Inventory): RunCommand[] {
+export function runCommands(inventory: Inventory | WorkspaceInventory): RunCommand[] {
+  if ('inventories' in inventory) {
+    return inventory.inventories.flatMap((item) => runCommands(item));
+  }
   const configs = new Map(inventory.files.map((file) => [file.relativeFilePath, file.config]));
   const groups = new Map<string, { config: string | null; files: Set<string>; projects: Set<string>; all: boolean }>();
   for (const test of inventory.tests) {

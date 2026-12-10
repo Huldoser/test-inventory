@@ -42,6 +42,7 @@
     },
     "./schema/v1.json": "./schema/v1.json",
     "./schema/diff-v1.json": "./schema/diff-v1.json",
+    "./schema/workspace-v1.json": "./schema/workspace-v1.json",
     "./package.json": "./package.json"
   },
   "main": "./dist/index.js",

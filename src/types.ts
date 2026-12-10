@@ -117,6 +117,19 @@ export interface Inventory {
   diagnostics: Diagnostic[];
 }
 
+/** The output of a multi-runner workspace scan (`scanWorkspace()` / `--all`). */
+export interface WorkspaceInventory {
+  /** Version of this format. It changes only when a key is removed, renamed or changes meaning. */
+  schemaVersion: 1;
+  tool: Tool;
+  /** The runners scanned, in order. */
+  frameworks: Framework[];
+  /** Combined counts across every scanned runner. */
+  summary: Summary;
+  /** One complete inventory per scanned runner, in `frameworks` order. */
+  inventories: Inventory[];
+}
+
 /**
  * One line of the JSON Lines output (`--format jsonl`): the inventory with each record on its own line, marked by
  * `type`. The `inventory` line comes first, then the configs, files, suites, tests and diagnostics in the order of the

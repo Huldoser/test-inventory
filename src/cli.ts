@@ -7,16 +7,23 @@ import type { Readable, Writable } from 'node:stream';
 import { readFailure } from './files.ts';
 import { runCommands } from './run-commands.ts';
 import { checkFields, filterInventory, matcher, pickTestFields, type InventoryFilter } from './filter.ts';
-import { writeInventory, writeInventoryLines, type Output } from './json.ts';
+import {
+  writeInventory,
+  writeInventoryLines,
+  writeWorkspaceInventory,
+  writeWorkspaceInventoryLines,
+  type Output,
+  type WorkspaceOutput,
+} from './json.ts';
 import { OptionsError, toPosixPath } from './options.ts';
 import { scan } from './scan.ts';
-import type { Framework, TestRecord, TestState } from './types.ts';
+import type { Framework, Inventory, TestRecord, TestState, WorkspaceInventory } from './types.ts';
 import { toolVersion } from './version.ts';
 import { diffInventories } from './diff.ts';
 import { formatDiffMarkdown } from './diff-markdown.ts';
 import { diffGit } from './git-diff.ts';
 import { formatDiffSarif, formatSarif } from './sarif.ts';
-import type { Inventory } from './types.ts';
+import { scanWorkspace } from './workspace.ts';
 
 type OutputStream = Pick<Writable, keyof NodeJS.EventEmitter | 'errored' | 'write'>;
 type InputStream = Pick<Readable, typeof Symbol.asyncIterator>;
@@ -40,6 +47,7 @@ node --test and bun test run.
 Options:
   --framework <name>           playwright, vitest, jest, mocha, jasmine, cypress, webdriverio, node or bun
                                (default: the one the project uses)
+  --all                        scan every test runner detected in the project and combine the output
   --root <dir>                 project root; paths in the output are relative to it (default: current directory)
   --ignore <glob>              leave out matching files; can be repeated (node_modules is always left out)
   --framework-version <x.y.z>  apply the rules of this framework version instead of the one in the project
@@ -281,6 +289,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
       strict: true,
       options: {
         framework: { type: 'string' },
+        all: { type: 'boolean' },
         root: { type: 'string' },
         ignore: { type: 'string', multiple: true },
         'framework-version': { type: 'string' },
@@ -322,6 +331,12 @@ export async function run(argv: string[], io: Io): Promise<number> {
   if ((format === 'commands' || format === 'sarif') && values.fields !== undefined) {
     return fail(`--fields picks keys of the JSON records, so it does not go with --format ${format}.`);
   }
+  if (values.all && values.framework !== undefined) {
+    return fail('--all scans every detected runner, so it does not go with --framework.');
+  }
+  if (values.all && values['framework-version'] !== undefined) {
+    return fail('--all scans every detected runner, so it does not go with --framework-version.');
+  }
   const filter: InventoryFilter = {
     states: values.state as TestState[] | undefined,
     tags: values.tag,
@@ -342,25 +357,41 @@ export async function run(argv: string[], io: Io): Promise<number> {
   }
   const fields = values.fields?.split(',').map((field) => field.trim()) as (keyof TestRecord)[] | undefined;
 
-  let inventory;
-  let result: Output;
+  let result: Output | WorkspaceOutput;
+  let scanned: Inventory | WorkspaceInventory;
   try {
     // Checked before the scan, so a mistyped state or key doesn't wait for every file to be read.
     matcher(filter);
     if (fields !== undefined) checkFields(fields);
-    inventory = await scan({
-      patterns: positionals.length > 0 ? positionals : undefined,
-      framework: values.framework as Framework | undefined,
-      root,
-      ignore: values.ignore ?? [],
-      frameworkVersion: values['framework-version'],
-      comments: values.comments as 'all' | undefined,
-      expandCases: values['expand-cases'],
-      testPackages: values['test-package'],
-      assertionHelpers: values['assertion-helper'],
-    });
-    const filtered = filterInventory(inventory, filter);
-    result = fields === undefined ? filtered : pickTestFields(filtered, fields);
+    if (values.all) {
+      const workspace = await scanWorkspace({
+        patterns: positionals.length > 0 ? positionals : undefined,
+        root,
+        ignore: values.ignore ?? [],
+        comments: values.comments as 'all' | undefined,
+        expandCases: values['expand-cases'],
+        testPackages: values['test-package'],
+        assertionHelpers: values['assertion-helper'],
+      });
+      scanned = workspace;
+      const filtered = filterInventory(workspace, filter);
+      result = fields === undefined ? filtered : pickTestFields(filtered, fields);
+    } else {
+      const inventory = await scan({
+        patterns: positionals.length > 0 ? positionals : undefined,
+        framework: values.framework as Framework | undefined,
+        root,
+        ignore: values.ignore ?? [],
+        frameworkVersion: values['framework-version'],
+        comments: values.comments as 'all' | undefined,
+        expandCases: values['expand-cases'],
+        testPackages: values['test-package'],
+        assertionHelpers: values['assertion-helper'],
+      });
+      scanned = inventory;
+      const filtered = filterInventory(inventory, filter);
+      result = fields === undefined ? filtered : pickTestFields(filtered, fields);
+    }
   } catch (error) {
     if (error instanceof OptionsError) {
       return fail(error.message.replace(/^[\w.]+/, (name) => FLAGS[name]));
@@ -370,9 +401,24 @@ export async function run(argv: string[], io: Io): Promise<number> {
     );
     return FAILED;
   }
-  const unmatched = inventory.diagnostics.find((diagnostic) => diagnostic.code === 'no-files-matched');
-  if (unmatched) {
-    io.stderr.write(`test-inventory: ${unmatched.message[0].toLowerCase()}${unmatched.message.slice(1)}\n`);
+  if ('inventories' in scanned) {
+    if (scanned.frameworks.length === 0) {
+      io.stderr.write('test-inventory: no supported test runner was detected in the root.\n');
+    } else {
+      for (const inv of scanned.inventories) {
+        const unmatched = inv.diagnostics.find((diagnostic) => diagnostic.code === 'no-files-matched');
+        if (unmatched) {
+          io.stderr.write(
+            `test-inventory (${inv.framework}): ${unmatched.message[0].toLowerCase()}${unmatched.message.slice(1)}\n`,
+          );
+        }
+      }
+    }
+  } else {
+    const unmatched = scanned.diagnostics.find((diagnostic) => diagnostic.code === 'no-files-matched');
+    if (unmatched) {
+      io.stderr.write(`test-inventory: ${unmatched.message[0].toLowerCase()}${unmatched.message.slice(1)}\n`);
+    }
   }
   // A reader that stops early, as `| head` does, closes the pipe: an EPIPE error, which ends the output quietly.
   const quiet = () => undefined;
@@ -382,13 +428,22 @@ export async function run(argv: string[], io: Io): Promise<number> {
       const write = (chunk: string) => writeTo(output, chunk);
       if (format === 'commands') {
         // A caveat is a shell comment, so the output still runs as a script.
-        for (const item of runCommands(result as Inventory)) {
+        for (const item of runCommands(result as Inventory | WorkspaceInventory)) {
           await write(`${item.caveat === null ? '' : `# ${item.caveat}\n`}${item.command}\n`);
         }
       } else if (format === 'jsonl') {
-        await writeInventoryLines(result, write);
+        if ('inventories' in result) {
+          await writeWorkspaceInventoryLines(result, write);
+        } else {
+          await writeInventoryLines(result, write);
+        }
       } else if (format === 'sarif') {
-        await write(`${JSON.stringify(formatSarif(result as Inventory), null, values.pretty ? 2 : undefined)}\n`);
+        await write(
+          `${JSON.stringify(formatSarif(result as Inventory | WorkspaceInventory), null, values.pretty ? 2 : undefined)}\n`,
+        );
+      } else if ('inventories' in result) {
+        await writeWorkspaceInventory(result, values.pretty === true, write);
+        await write('\n');
       } else {
         await writeInventory(result, values.pretty === true, write);
         await write('\n');

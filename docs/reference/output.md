@@ -63,6 +63,25 @@ In the TypeScript declarations on this page, ids and hashes are a `Hash`, lines 
 
 :::
 
+## Workspace inventory
+
+A multi-runner scan (`--all` or `scanWorkspace()`) wraps each runner's `Inventory` in a `WorkspaceInventory` validated
+by [schema/workspace-v1.json](https://huldoser.github.io/test-inventory/schema/workspace-v1.json):
+
+| Key             | Type     | Meaning                                                                        |
+| --------------- | -------- | ------------------------------------------------------------------------------ |
+| `schemaVersion` | `1`      | The version of this format.                                                    |
+| `tool`          | object   | `name` is `test-inventory`; `version` is the version that produced output.     |
+| `frameworks`    | string[] | The runners scanned, in order.                                                 |
+| `summary`       | object   | Combined counts across every scanned runner (`fileCount` counts unique files). |
+| `inventories`   | array    | One complete `Inventory` per scanned runner, in `frameworks` order.            |
+
+::: details TypeScript
+
+<!-- types: WorkspaceInventory -->
+
+:::
+
 ## Tests
 
 A test record holds the values the runner applies to the test, including those it inherits from the describes and

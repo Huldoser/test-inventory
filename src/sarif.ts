@@ -1,5 +1,5 @@
 import type { InventoryDiff, TestChange } from './diff.ts';
-import type { Diagnostic, FixedWaits, Inventory, TestRecord } from './types.ts';
+import type { Diagnostic, FixedWaits, Inventory, TestRecord, WorkspaceInventory } from './types.ts';
 
 /** SARIF 2.1.0 severity level. */
 export type SarifLevel = 'error' | 'warning' | 'note';
@@ -214,8 +214,7 @@ function sarifLog(version: string, rules: SarifRule[], results: SarifResult[]): 
   };
 }
 
-/** Formats static test quality findings and scan errors from an inventory as a SARIF 2.1.0 log. */
-export function formatSarif(inventory: Inventory): SarifLog {
+function scanResultsFor(inventory: Inventory): SarifResult[] {
   const results: SarifResult[] = [];
   for (const test of inventory.tests) {
     if (test.isOnly) {
@@ -292,7 +291,26 @@ export function formatSarif(inventory: Inventory): SarifLog {
       });
     }
   }
-  return sarifLog(inventory.tool.version, SCAN_RULES, results);
+  return results;
+}
+
+/** Formats static test quality findings and scan errors from an inventory or workspace inventory as a SARIF 2.1.0 log. */
+export function formatSarif(inventory: Inventory | WorkspaceInventory): SarifLog {
+  if ('inventories' in inventory) {
+    const seen = new Set<string>();
+    const results: SarifResult[] = [];
+    for (const item of inventory.inventories) {
+      for (const result of scanResultsFor(item)) {
+        const key = JSON.stringify(result);
+        if (!seen.has(key)) {
+          seen.add(key);
+          results.push(result);
+        }
+      }
+    }
+    return sarifLog(inventory.tool.version, SCAN_RULES, results);
+  }
+  return sarifLog(inventory.tool.version, SCAN_RULES, scanResultsFor(inventory));
 }
 
 function diffResultsFor(change: TestChange, hashesComparable: boolean): SarifResult[] {
