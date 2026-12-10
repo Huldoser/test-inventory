@@ -8,11 +8,11 @@ Documentation: [huldoser.github.io/test-inventory](https://huldoser.github.io/te
 
 ## Three ways to use it
 
-| Tool                                                                                           | Best for                                                                                                                                                       |
-| ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **CLI and library** (`test-inventory`)                                                         | Audit skipped tests, get runner commands for a git diff, compare saved scans, or read test metadata as JSON.                                                   |
-| **GitHub Action** ([test-inventory-action](https://github.com/Huldoser/test-inventory-action)) | Comment on pull requests when tests won't run, get turned off, are removed, use `.only`, or have lost, vacuous or weakened assertions (with opt-in `fail-on`). |
-| **MCP server** ([test-inventory-mcp](https://github.com/Huldoser/test-inventory-mcp))          | Let Claude Code, Cursor, VS Code and other AI clients query tests, diff against git refs (`diff_git`) and get run commands without running them.               |
+| Tool                                                                                           | Best for                                                                                                                                                                        |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **CLI and library** (`test-inventory`)                                                         | Audit skipped tests, get runner commands for a git diff, compare saved scans, or read test metadata as JSON.                                                                    |
+| **GitHub Action** ([test-inventory-action](https://github.com/Huldoser/test-inventory-action)) | Comment on pull requests when tests won't run, get turned off, are removed, use `.only`, or have lost, vacuous, weakened or unawaited async assertions (with opt-in `fail-on`). |
+| **MCP server** ([test-inventory-mcp](https://github.com/Huldoser/test-inventory-mcp))          | Let Claude Code, Cursor, VS Code and other AI clients query tests, diff against git refs (`diff_git`) and get run commands without running them.                                |
 
 ## Try it in 5 seconds
 
@@ -50,7 +50,7 @@ In a project with several runners, pass `--framework <name>`. Pass quoted globs 
 
 ## Pull request comments (GitHub Action)
 
-[Test changes by test-inventory](https://github.com/marketplace/actions/test-changes-by-test-inventory) compares a pull request's base and head from source and comments when tests need a look before merging — including uncollected files, turned-off or removed tests, newly focused `.only` tests, and lost, vacuous or weakened assertions. It needs no project install, works on pull requests from forks, and never fails a check unless you opt in with `fail-on`.
+[Test changes by test-inventory](https://github.com/marketplace/actions/test-changes-by-test-inventory) compares a pull request's base and head from source and comments when tests need a look before merging — including uncollected files, turned-off or removed tests, newly focused `.only` tests, and lost, vacuous, weakened or unawaited async assertions. It needs no project install, works on pull requests from forks, and never fails a check unless you opt in with `fail-on`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Huldoser/test-inventory-action/main/docs/comment-dark.png">
