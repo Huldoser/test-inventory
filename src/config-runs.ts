@@ -1467,6 +1467,14 @@ export class ConfigRuns {
     return unknownAt(setting);
   }
 
+  /** Playwright's `retries`: before 1.66, which reads only a count, a list of rules makes Playwright refuse the config. */
+  private playwrightRetry(config: ConfigFile, setting: Setting | null): Setting | null {
+    if (setting?.kind !== 'list' || atLeast(this.version, 1, 66)) return setting;
+    const message = "The config's retries is a list, which Playwright reads from 1.66; before, it runs no test.";
+    this.configs.reportSetting(setting, config, 'retries', message);
+    return unknownAt(setting);
+  }
+
   /** A project whose files can't be worked out, because of `setting` under `key`: it may run any file. */
   private unknownProject(
     config: ConfigFile,
@@ -1635,7 +1643,7 @@ export class ConfigRuns {
       runsByDefault,
       defaults: {
         timeout: take('timeout')?.setting ?? null,
-        retry: take('retries')?.setting ?? null,
+        retry: this.playwrightRetry(config, take('retries')?.setting ?? null),
         repeatEach: take('repeatEach')?.setting ?? null,
         repeats: null,
         parallel: take('fullyParallel')?.setting ?? null,
@@ -2414,8 +2422,27 @@ function numberIn(setting: Setting | null): number | null | undefined {
   return setting.kind === 'value' && typeof setting.value === 'number' ? setting.value : null;
 }
 
-/** Playwright's `retries`, or Vitest's `retry` as a count or an object with a `delay` and a `condition`. */
+/** Playwright's `retries` (a count or, from 1.66, a list of `{ count, condition? }` rules), or Vitest's `retry`. */
 function retryIn(setting: Setting | null): RunSettings['retry'] | null | undefined {
+  if (setting?.kind === 'list') {
+    let max = 0;
+    const conditions: string[] = [];
+    for (const item of setting.items) {
+      if (item.kind !== 'object') return null;
+      const count = numberIn(settingAt(item, ['count']));
+      if (typeof count !== 'number') return null;
+      if (count > max) max = count;
+      const condition = settingAt(item, ['condition']);
+      const text =
+        condition?.kind === 'regex'
+          ? `/${condition.source}/${condition.flags}`
+          : condition?.kind === 'unknown'
+            ? unknownText(condition)
+            : null;
+      if (text) conditions.push(text);
+    }
+    return { count: max, delay: null, condition: conditions.length > 0 ? conditions.join(', ') : null };
+  }
   if (setting?.kind !== 'object') {
     const count = numberIn(setting);
     return typeof count === 'number' ? { count, delay: null, condition: null } : count;

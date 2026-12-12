@@ -63,7 +63,8 @@ See [query recipes](/guide/recipes) for other inventory queries.
 
 ## Configuration and limits
 
-The scan reads the first `cypress.config.*` in the root. Its `e2e` and configured `component` testing types
+The scan reads the first of `cypress.config.ts`, `.mjs`, `.cjs`, `.js`, and from Cypress 16.5 `.mts` and `.cts`, in the
+root. Its `e2e` and configured `component` testing types
 become projects. Explicit scan globs still need to match the testing type's `specPattern` for the file to count
 as run, as with `cypress run --spec`. Component selection also excludes the e2e `specPattern` matches. A file the
 root config leaves out, or may not run when the scan can't read it, also runs when a package.json script in its folder or above starts Cypress with a config that

@@ -166,4 +166,48 @@ describe('Cypress config files', () => {
     const fromConfig = await scan({ root: project({ 'cypress.config.js': 'module.exports = {};\n' }) });
     expect(fromConfig.framework).toBe('cypress');
   });
+
+  it('auto-discovers cypress.config.mts and cypress.config.cts from Cypress 16.5, and honors extension order', async () => {
+    for (const file of ['cypress.config.mts', 'cypress.config.cts']) {
+      const root = project({
+        'package.json': JSON.stringify({ name: 'trading-web', devDependencies: { cypress: '16.5.0' } }),
+        [file]: "export default { e2e: { specPattern: 'cypress/e2e/**/*.cy.js' } };\n",
+        'cypress/e2e/ticket.cy.js': SPEC,
+      });
+      const from165 = await scan({ root, framework: 'cypress' });
+      expect(from165.configs.map((config) => config.relativeFilePath)).toEqual([file]);
+      expect(placed(from165)).toEqual([['cypress/e2e/ticket.cy.js', ['e2e']]]);
+
+      const before165 = await scan({ root, framework: 'cypress', frameworkVersion: '16.4.0' });
+      expect(before165.configs).toEqual([]);
+      expect(before165.files).toEqual([]);
+    }
+    const explicitBefore165 = await scan({
+      root: project({
+        'package.json': JSON.stringify({
+          name: 'trading-web',
+          devDependencies: { cypress: '16.4.0' },
+          scripts: { test: 'cypress run --config-file cypress.config.mts' },
+        }),
+        'cypress.config.mts': "export default { e2e: { specPattern: 'cypress/e2e/**/*.cy.js' } };\n",
+        'cypress/e2e/ticket.cy.js': SPEC,
+      }),
+      framework: 'cypress',
+    });
+    expect(explicitBefore165.configs.map((config) => config.relativeFilePath)).toEqual(['cypress.config.mts']);
+    expect(placed(explicitBefore165)).toEqual([['cypress/e2e/ticket.cy.js', ['e2e']]]);
+
+    const precedence = await scan({
+      root: project({
+        'package.json': JSON.stringify({ name: 'trading-web', devDependencies: { cypress: '16.5.0' } }),
+        'cypress.config.mjs': "export default { e2e: { specPattern: 'cypress/e2e/mjs/*.cy.js' } };\n",
+        'cypress.config.js': "module.exports = { e2e: { specPattern: 'cypress/e2e/js/*.cy.js' } };\n",
+        'cypress/e2e/mjs/ticket.cy.js': SPEC,
+        'cypress/e2e/js/blotter.cy.js': SPEC,
+      }),
+      framework: 'cypress',
+    });
+    expect(precedence.configs.map((config) => config.relativeFilePath)).toEqual(['cypress.config.mjs']);
+    expect(placed(precedence)).toEqual([['cypress/e2e/mjs/ticket.cy.js', ['e2e']]]);
+  });
 });

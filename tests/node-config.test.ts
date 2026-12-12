@@ -68,6 +68,7 @@ describe('node:test files', () => {
 
   it.each([
     ['node --disable-warning ExperimentalWarning --test --test-coverage-lines 80', 'default'],
+    ['node --test --experimental-test-tag-filter smoke --test-forbid-only src/spread.test.js', 'one'],
     ['node --test src/spread.test.js && node --test test/fx/cross-rates.js', 'two'],
     ['c8 cross-env TZ=UTC node.exe --test=true --test src/spread.test.js', 'one'],
     ['node build.js --test && node --test src/spread.test.js', 'one'],

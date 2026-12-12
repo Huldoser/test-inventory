@@ -2151,4 +2151,77 @@ test.describe('margin calls', () => {
     expect(titles(inventory)).toEqual(['places a limit order']);
     expect(inventory.suites.map((suite) => suite.title)).toEqual(['alerts']);
   });
+
+  it('reads conditional retry rules in describe.configure from Playwright 1.66 and warns before 1.66', () => {
+    const code = `${PLAYWRIGHT_IMPORT}
+test.describe('live price stream', () => {
+  test.describe.configure({
+    retries: [
+      { count: 3, condition: /Target crashed/ },
+      { count: 1 },
+      { count: 2, condition: /timeout/ },
+    ],
+  });
+  test('reconnects after a drop', async () => {});
+});
+test.describe('order blotter', () => {
+  test.describe.configure({ retries: [{ count: 2 }] });
+  test('loads open orders', async () => {});
+});
+`;
+    const from166 = scanPlaywright(code, { frameworkVersion: '1.66.0' });
+    expect(from166.diagnostics).toEqual([]);
+    expect(from166.suites[0]).toMatchObject({ retries: 3, retryCondition: '/Target crashed/, /timeout/' });
+    expect(from166.tests[0]).toMatchObject({
+      retries: 3,
+      retryDelay: null,
+      retryCondition: '/Target crashed/, /timeout/',
+      retriesSource: 'suite',
+    });
+    expect(from166.tests[1]).toMatchObject({ retries: 2, retryCondition: null, retriesSource: 'suite' });
+
+    const before166 = scanPlaywright(code, { frameworkVersion: '1.65.1' });
+    expect(before166.tests[0]).toMatchObject({ retries: null, retryCondition: null, retriesSource: null });
+    expect(before166.diagnostics.map((item) => item.code)).toEqual(['unresolved-option', 'unresolved-option']);
+    expect(before166.diagnostics[0].message).toContain('which Playwright reads from 1.66');
+
+    const malformed = scanPlaywright(
+      `${PLAYWRIGHT_IMPORT}
+test.describe('spread rules', () => {
+  test.describe.configure({ retries: [...rules] });
+  test('uses spread', async () => {});
+});
+test.describe('sparse rules', () => {
+  test.describe.configure({ retries: [, { count: 1 }] });
+  test('uses sparse', async () => {});
+});
+test.describe('unknown entry', () => {
+  test.describe.configure({ retries: [rule] });
+  test('uses unknown entry', async () => {});
+});
+test.describe('missing count', () => {
+  test.describe.configure({ retries: [{ condition: /crash/ }] });
+  test('misses count', async () => {});
+});
+test.describe('unknown count', () => {
+  test.describe.configure({ retries: [{ count: process.env.RETRIES }] });
+  test('uses unknown count', async () => {});
+});
+test.describe('unknown number', () => {
+  test.describe.configure({ retries: process.env.RETRIES });
+  test('uses unknown number', async () => {});
+});
+`,
+      { frameworkVersion: '1.66.0' },
+    );
+    expect(malformed.tests.every((item) => item.retries === null)).toBe(true);
+    expect(malformed.diagnostics.map((item) => item.code)).toEqual([
+      'unresolved-option',
+      'unresolved-option',
+      'unresolved-option',
+      'unresolved-option',
+      'unresolved-option',
+      'unresolved-option',
+    ]);
+  });
 });

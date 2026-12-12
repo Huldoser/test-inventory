@@ -928,12 +928,69 @@ export class PlaywrightAdapter implements Adapter {
     const timeoutValue = timeout ? readCount(this.file, 'timeout', timeout, problems) : null;
     if (timeoutValue !== null) run.timeout = timeoutValue;
     const retries = options?.values.get('retries');
-    const count = retries ? readCount(this.file, 'retries', retries, problems) : null;
-    if (count !== null) run.retry = { count, delay: null, condition: null };
+    if (retries) this.configureRetries(retries, run, context, problems);
     if (!mode && locks.length === 0 && Object.keys(run).length === 0) {
       return problems.length > 0 ? { kind: 'invalid', problem: problems[0] } : { kind: 'other' };
     }
     return { kind: 'configure', mode, locks, run, problems };
+  }
+
+  /** `retries` as a number, or since Playwright 1.66 as a list of `{ count, condition? }` rules. */
+  private configureRetries(option: OptionValue, run: RunSettings, context: CallContext, problems: Problem[]): void {
+    const node = unwrap(option.node);
+    if (node.type !== 'ArrayExpression') {
+      const count = readCount(this.file, 'retries', option, problems);
+      if (count !== null) run.retry = { count, delay: null, condition: null };
+      return;
+    }
+    if (!atLeast(this.file.version, 1, 66)) {
+      const source = snippet(text(this.file, node));
+      const message = `Option retries: ${source} is a list, which Playwright reads from 1.66; before, it is not applied.`;
+      problems.push(problem('unresolved-option', node, message, source));
+      return;
+    }
+    let max = 0;
+    const conditions: string[] = [];
+    for (const element of node.elements) {
+      if (element === null || element.type === 'SpreadElement') {
+        const target = element ?? node;
+        const source = snippet(text(this.file, target));
+        problems.push(
+          problem(
+            'unresolved-option',
+            target,
+            `Option retries: ${source} could not be worked out; the retries are not applied.`,
+            source,
+          ),
+        );
+        return;
+      }
+      const entry = readOptions(this.file, context.scopes, element);
+      if (entry.unresolved.length > 0) {
+        problems.push(...unresolvedOptions(this.file, entry, 'the retries are not applied'));
+        return;
+      }
+      const countOption = entry.values.get('count');
+      const count = countOption ? readCount(this.file, 'retries.count', countOption, problems) : null;
+      if (count === null) {
+        if (!countOption) {
+          const source = snippet(text(this.file, element));
+          problems.push(
+            problem(
+              'unresolved-option',
+              element,
+              `Option retries: ${source} has no count; the retries are not applied.`,
+              source,
+            ),
+          );
+        }
+        return;
+      }
+      if (count > max) max = count;
+      const condition = entry.values.get('condition');
+      if (condition) conditions.push(snippet(text(this.file, condition.node)));
+    }
+    run.retry = { count: max, delay: null, condition: conditions.length > 0 ? conditions.join(', ') : null };
   }
 
   /** `test.setTimeout(ms)` or `test.slow(condition?, description?)`, which apply where they are called. */

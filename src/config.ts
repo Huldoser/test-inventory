@@ -52,7 +52,8 @@ const CONFIG_FILES: Record<Framework, string[]> = {
   mocha: ['.cjs', '.js', '.mjs', '.yaml', '.yml', '.jsonc', '.json'].map((extension) => `.mocharc${extension}`),
   // From the root, which the jasmine command runs in; `.mjs` from Jasmine 5.
   jasmine: ['.mjs', '.json', '.js'].map((extension) => `spec/support/jasmine${extension}`),
-  cypress: ['.ts', '.js', '.mjs', '.cjs', '.mts', '.cts'].map((extension) => `cypress.config${extension}`),
+  // From Cypress 16.5, `.mts` and `.cts` are also found without `--config-file`.
+  cypress: ['.ts', '.mjs', '.cjs', '.js', '.mts', '.cts'].map((extension) => `cypress.config${extension}`),
   // The files `wdio run` takes without a config named, in its order.
   webdriverio: ['.js', '.ts', '.mjs', '.mts', '.cjs', '.cts'].map((extension) => `wdio.conf${extension}`),
   node: [],
@@ -198,7 +199,7 @@ export type Setting =
   | { kind: 'value'; value: string | number | boolean | null | undefined }
   | { kind: 'regex'; source: string; flags: string }
   | ObjectSetting
-  | { kind: 'list'; items: Setting[] }
+  | { kind: 'list'; items: Setting[]; where?: Site }
   | Unknown;
 
 export interface ObjectSetting {
@@ -757,7 +758,7 @@ class ConfigCode {
       if (spreadList.kind === 'list') items.push(...spreadList.items);
       else items.push(unknown({ frame, node: element }));
     }
-    return { kind: 'list', items };
+    return { kind: 'list', items, where: { frame, node } };
   }
 
   /** `import.meta.dirname`, `filename` and `url` of the file. */
@@ -1143,7 +1144,7 @@ export class Configs {
    * Reports, once, a setting the runner mishandles, where it is written, or on its config when the scan built it from
    * several places; `key` names it.
    */
-  reportSetting(setting: ObjectSetting, config: ConfigFile, key: string, message: string): void {
+  reportSetting(setting: { where?: Site }, config: ConfigFile, key: string, message: string): void {
     if (setting.where) this.reportAt(setting.where, key, message);
     else this.reportConfig(config, message);
   }
@@ -1212,7 +1213,7 @@ export class Configs {
    * files there; null without one.
    */
   rootConfig(): ConfigFile | null {
-    const name = CONFIG_FILES[this.framework].find((item) => existsSync(path.join(this.root, item)));
+    const name = this.names().find((item) => existsSync(path.join(this.root, item)));
     return name ? this.at(path.join(this.root, name)) : null;
   }
 
@@ -1232,14 +1233,24 @@ export class Configs {
     return config;
   }
 
-  /** Config file names, in the order the runner looks for them; Jest reads `.cts` from 30.0 and `.mts` from 30.4. */
+  /**
+   * Config file names, in the order the runner looks for them; Jest reads `.cts` from 30.0 and `.mts` from 30.4,
+   * Cypress `.mts` and `.cts` from 16.5.
+   */
   private names(): string[] {
-    if (this.framework !== 'jest') return CONFIG_FILES[this.framework];
-    return CONFIG_FILES.jest.filter(
-      (name) =>
-        (!name.endsWith('.cts') || atLeast(this.version, 30, 0)) &&
-        (!name.endsWith('.mts') || atLeast(this.version, 30, 4)),
-    );
+    if (this.framework === 'jest') {
+      return CONFIG_FILES.jest.filter(
+        (name) =>
+          (!name.endsWith('.cts') || atLeast(this.version, 30, 0)) &&
+          (!name.endsWith('.mts') || atLeast(this.version, 30, 4)),
+      );
+    }
+    if (this.framework === 'cypress') {
+      return CONFIG_FILES.cypress.filter(
+        (name) => (!name.endsWith('.mts') && !name.endsWith('.cts')) || atLeast(this.version, 16, 5),
+      );
+    }
+    return CONFIG_FILES[this.framework];
   }
 
   /**

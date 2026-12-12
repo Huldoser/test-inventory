@@ -84,6 +84,89 @@ describe('run settings from the config', () => {
     expect(sources(testNamed(inventory, 'fills an order')).timeout).toEqual([5_000, 'test']);
   });
 
+  it("reads Playwright's conditional retry rules from 1.66 and warns before 1.66", async () => {
+    const pw166 = JSON.stringify({ devDependencies: { '@playwright/test': '1.66.0' } });
+    const pw165 = JSON.stringify({ devDependencies: { '@playwright/test': '1.65.1' } });
+    const rules = await scan({
+      root: project({
+        'package.json': pw166,
+        'playwright.config.ts': [
+          'export default {',
+          '  retries: [',
+          '    { count: 1 },',
+          '    { count: 3, condition: /Target crashed|worker process exited/ },',
+          '    { count: 2, condition: new RegExp(process.env.RETRY_PATTERN) },',
+          '  ],',
+          '};',
+          '',
+        ].join('\n'),
+        'tests/orders.spec.ts': SPEC,
+      }),
+      patterns: ['tests/*.spec.ts'],
+      framework: 'playwright',
+    });
+    expect(rules.tests[0]).toMatchObject({
+      retries: 3,
+      retryDelay: null,
+      retryCondition: '/Target crashed|worker process exited/, new RegExp(process.env.RETRY_PATTERN)',
+      retriesSource: 'config',
+    });
+    const unconditional = await scan({
+      root: project({
+        'package.json': pw166,
+        'playwright.config.ts': 'export default { retries: [{ count: 2 }] };\n',
+        'tests/orders.spec.ts': SPEC,
+      }),
+      patterns: ['tests/*.spec.ts'],
+      framework: 'playwright',
+    });
+    expect(unconditional.tests[0]).toMatchObject({
+      retries: 2,
+      retryCondition: null,
+      retriesSource: 'config',
+    });
+    const invalid = await scan({
+      root: project({
+        'package.json': pw166,
+        'playwright.config.ts': 'export default { retries: [1] };\n',
+        'tests/orders.spec.ts': SPEC,
+      }),
+      patterns: ['tests/*.spec.ts'],
+      framework: 'playwright',
+    });
+    expect(invalid.tests[0]).toMatchObject({ retries: null, retriesSource: 'config' });
+    const missingCount = await scan({
+      root: project({
+        'package.json': pw166,
+        'playwright.config.ts': 'export default { retries: [{ condition: /Target crashed/ }] };\n',
+        'tests/orders.spec.ts': SPEC,
+      }),
+      patterns: ['tests/*.spec.ts'],
+      framework: 'playwright',
+    });
+    expect(missingCount.tests[0]).toMatchObject({ retries: null, retriesSource: 'config' });
+    const before166 = await scan({
+      root: project({
+        'package.json': pw165,
+        'playwright.config.ts': 'export default { retries: [{ count: 2, condition: /Target crashed/ }] };\n',
+        'tests/orders.spec.ts': SPEC,
+      }),
+      patterns: ['tests/*.spec.ts'],
+      framework: 'playwright',
+    });
+    expect(sources(before166.tests[0]).retries).toEqual([null, 'config']);
+    expect(
+      before166.diagnostics.map((item) => [item.code, item.relativeFilePath, item.lineStart, item.message]),
+    ).toEqual([
+      [
+        'config-value-unknown',
+        'playwright.config.ts',
+        1,
+        "The config's retries is a list, which Playwright reads from 1.66; before, it runs no test.",
+      ],
+    ]);
+  });
+
   it("takes Vitest's testTimeout and retry, also as an object, from the config", async () => {
     const inventory = await scanned(
       {
