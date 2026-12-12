@@ -350,7 +350,10 @@ export interface SuiteRecord {
    * `jest.retryTimes()` (30.0); null otherwise.
    */
   retryDelay: Count | null;
-  /** Vitest only: source text of the `retry` object's `condition`, a RegExp or a function. */
+  /**
+   * Source text of a retry condition: Vitest's `retry` object `condition` (4.1), or Playwright's `retries` rule
+   * `condition`s (1.66).
+   */
   retryCondition: string | null;
   /** Vitest only: how many times the runner runs each test again after the first run. */
   repeats: Count | null;
@@ -469,7 +472,10 @@ export interface TestRecord {
    * `jest.retryTimes()` (30.0); null otherwise.
    */
   retryDelay: Count | null;
-  /** Vitest only: source text of the `retry` object's `condition`, a RegExp or a function. */
+  /**
+   * Source text of a retry condition: Vitest's `retry` object `condition` (4.1), or Playwright's `retries` rule
+   * `condition`s (1.66).
+   */
   retryCondition: string | null;
   /**
    * How many times the runner runs the test again after the first run: Vitest's or Bun's `repeats`, or Playwright's

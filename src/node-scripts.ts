@@ -17,6 +17,8 @@ const VALUE_OPTIONS = new Set([
   '--env-file-if-exists',
   '--experimental-config-file',
   '--experimental-loader',
+  '--experimental-test-isolation',
+  '--experimental-test-tag-filter',
   '--heap-prof-dir',
   '--heap-prof-name',
   '--heapsnapshot-signal',
