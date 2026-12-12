@@ -1,5 +1,20 @@
 # test-inventory
 
+## 0.17.0
+
+### Minor Changes
+
+- [#188](https://github.com/Huldoser/test-inventory/pull/188) [`624eb3d`](https://github.com/Huldoser/test-inventory/commit/624eb3d061fed5ff5957c8a4d34e8ebd1598c897) - Add multi-runner workspace scanning with `--all` on the CLI and `scanWorkspace()` / `discoverRunners()` in the library:
+
+  - Discover all supported test runners under a project root (from `package.json` manifests, scripts and runner configs including variant config names) and scan them in one command.
+  - Reconcile overlapping files across runners so non-owning runners drop cross-runner duplicates and `framework-mismatch` / `file-not-run` noise.
+  - Support `WorkspaceInventory` directly in `filterInventory()`, `pickTestFields()`, `runCommands()` (`--all --related - --format commands`), `formatSarif()` (`--all --format sarif`), and `--format jsonl`.
+  - Publish and export the `test-inventory/schema/workspace-v1.json` JSON Schema.
+
+### Patch Changes
+
+- [#189](https://github.com/Huldoser/test-inventory/pull/189) [`c78f050`](https://github.com/Huldoser/test-inventory/commit/c78f0500de7b190c6a25ed3b3b90bba9bb768944) - Support Playwright 1.66 conditional `retries` rules (`[{ count, condition? }]`) in configs, projects and `test.describe.configure()`, match Cypress 16.5 auto-discovery and extension precedence for `cypress.config.mts` and `cypress.config.cts`, recognize Node.js `--experimental-test-tag-filter` in `node --test` scripts, and update `oxc-parser` to 0.162.0 and `minimatch` to 11.0.12.
+
 ## 0.16.0
 
 ### Minor Changes
