@@ -4,6 +4,10 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Weekly, so full cross-platform, runner-version and corpus checks run even without pushes to main.
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,24 +18,124 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # On pull requests, docs-only changes skip heavy test/compare jobs and code changes run a trimmed PR matrix.
+  # Pushes to main, weekly schedules and manual runs execute the full cross-platform and runner-version matrices.
+  changes:
+    name: Select checks and matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.select.outputs.code }}
+      test-matrix: ${{ steps.select.outputs.test-matrix }}
+      package-os: ${{ steps.select.outputs.package-os }}
+      compare-matrix: ${{ steps.select.outputs.compare-matrix }}
+    steps:
+      - if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: select
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          full_compare=$(cat <<'EOF'
+          [
+            {"framework": "playwright", "version": "1.31.2"},
+            {"framework": "playwright", "version": "1.41.2"},
+            {"framework": "playwright", "version": "1.42.1"},
+            {"framework": "playwright", "version": "1.63.0"},
+            {"framework": "playwright", "version": "1.64.1"},
+            {"framework": "playwright", "version": "1.65.1"},
+            {"framework": "playwright", "version": "1.66.0"},
+            {"framework": "vitest", "version": "1.6.1"},
+            {"framework": "vitest", "version": "2.1.9"},
+            {"framework": "vitest", "version": "3.0.9"},
+            {"framework": "vitest", "version": "5.1.2"},
+            {"framework": "jest", "version": "27.5.1"},
+            {"framework": "jest", "version": "28.1.3"},
+            {"framework": "jest", "version": "29.7.0"},
+            {"framework": "jest", "version": "30.5.2"},
+            {"framework": "mocha", "version": "10.8.2"},
+            {"framework": "mocha", "version": "12.0.3"},
+            {"framework": "jasmine", "version": "3.99.0"},
+            {"framework": "jasmine", "version": "4.6.0"},
+            {"framework": "jasmine", "version": "7.0.0"},
+            {"framework": "cypress", "version": "10.11.0"},
+            {"framework": "cypress", "version": "11.2.0"},
+            {"framework": "cypress", "version": "12.17.4"},
+            {"framework": "cypress", "version": "13.17.0"},
+            {"framework": "cypress", "version": "16.5.1"},
+            {"framework": "webdriverio", "version": "7.40.0"},
+            {"framework": "webdriverio", "version": "8.46.0"},
+            {"framework": "webdriverio", "version": "9.33.1"},
+            {"framework": "webdriverio", "version": "10.2.0"},
+            {"framework": "bun", "version": "1.2.23"},
+            {"framework": "bun", "version": "1.3.14"},
+            {"framework": "bun", "version": "1.4.5"},
+            {"framework": "node", "version": "22.24.0"},
+            {"framework": "node", "version": "24.24.0"},
+            {"framework": "node", "version": "26.15.0"}
+          ]
+          EOF
+          )
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            changed=$(git diff --name-only "origin/${GITHUB_BASE_REF:-main}...HEAD")
+            if [ -n "$changed" ] && ! grep -qvE '^(docs/|README\.md$|CHANGELOG\.md$|CONTRIBUTING\.md$|SECURITY\.md$|CODE_OF_CONDUCT\.md$)' <<< "$changed"; then
+              code=false
+            else
+              code=true
+            fi
+            test_matrix=$(jq -c . <<'EOF'
+          [
+            {"os": "ubuntu-latest", "node": 22},
+            {"os": "ubuntu-latest", "node": 24},
+            {"os": "ubuntu-latest", "node": 26},
+            {"os": "windows-latest", "node": 24},
+            {"os": "macos-latest", "node": 24}
+          ]
+          EOF
+            )
+            package_os='["ubuntu-latest","windows-latest"]'
+            compare_matrix=$(jq -c 'group_by(.framework) | map(if length <= 2 then . else [first, last] end) | add' <<< "$full_compare")
+          else
+            code=true
+            test_matrix=$(jq -c . <<'EOF'
+          [
+            {"os": "ubuntu-latest", "node": 22},
+            {"os": "ubuntu-latest", "node": 24},
+            {"os": "ubuntu-latest", "node": 26},
+            {"os": "windows-latest", "node": 22},
+            {"os": "windows-latest", "node": 24},
+            {"os": "windows-latest", "node": 26},
+            {"os": "macos-latest", "node": 22},
+            {"os": "macos-latest", "node": 24},
+            {"os": "macos-latest", "node": 26},
+            {"os": "ubuntu-24.04-arm", "node": 26},
+            {"os": "windows-11-arm", "node": 26},
+            {"os": "macos-15-intel", "node": 26}
+          ]
+          EOF
+            )
+            package_os='["ubuntu-latest","windows-latest","macos-latest"]'
+            compare_matrix=$(jq -c . <<< "$full_compare")
+          fi
+          printf 'code=%s\n' "$code" >> "$GITHUB_OUTPUT"
+          printf 'test-matrix=%s\n' "$test_matrix" >> "$GITHUB_OUTPUT"
+          printf 'package-os=%s\n' "$package_os" >> "$GITHUB_OUTPUT"
+          printf 'compare-matrix=%s\n' "$compare_matrix" >> "$GITHUB_OUTPUT"
+
   test:
     name: Test (Node ${{ matrix.node }}, ${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
     # A macOS job takes a few minutes, so one that hangs there ends sooner.
     timeout-minutes: ${{ startsWith(matrix.os, 'macos') && 10 || 20 }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        node: [22, 24, 26]
-        include:
-          # Arm on Linux and Windows, and Intel on macOS, where macos-latest is Arm.
-          - os: ubuntu-24.04-arm
-            node: 26
-          - os: windows-11-arm
-            node: 26
-          - os: macos-15-intel
-            node: 26
+        include: ${{ fromJSON(needs.changes.outputs.test-matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,7 +144,7 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run typecheck
       # Coverage is measured once, on Linux, where every test runs. The symbolic link tests are skipped on Windows.
       - if: matrix.os == 'ubuntu-latest' && matrix.node == 24
@@ -61,6 +165,7 @@ jobs:
         with:
           name: coverage
           path: coverage/
+          retention-days: 14
 
   lint:
     name: Lint and format
@@ -74,18 +179,20 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run lint
       - run: npm run format:check
 
   package:
     name: Package (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ startsWith(matrix.os, 'macos') && 10 || 15 }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(needs.changes.outputs.package-os) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -94,7 +201,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run test:pack
       - if: runner.os == 'Linux'
         run: npm run publint
@@ -105,6 +212,8 @@ jobs:
 
   oldest-node:
     name: Packed CLI and library on Node 22.12.0
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -116,7 +225,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm pack --pack-destination "$RUNNER_TEMP"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -158,7 +267,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npx vitest run tests/docs.test.ts
       - run: npm run docs:build
 
@@ -176,10 +285,11 @@ jobs:
           persist-credentials: false
       # The gitleaks command line is MIT licensed and free; the gitleaks action needs a paid license for organizations.
       - name: Install gitleaks
+        working-directory: ${{ runner.temp }}
         run: |
           curl -sSfL -o gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
           echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum --check
-          tar -xzf gitleaks.tar.gz -C "$RUNNER_TEMP" gitleaks
+          tar -xzf gitleaks.tar.gz gitleaks
       - run: '"$RUNNER_TEMP/gitleaks" git --redact --verbose .'
 
   # Mistakes and security problems in the workflows, found offline and with no more than read access.
@@ -190,8 +300,8 @@ jobs:
     env:
       ACTIONLINT_VERSION: 1.7.12
       ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
-      ZIZMOR_VERSION: 1.32.0
-      ZIZMOR_SHA256: bb110cc765eca9cd7efb2e284a956be5974c60027b0970f16397d86208a9957b
+      ZIZMOR_VERSION: 1.33.1
+      ZIZMOR_SHA256: 3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -213,82 +323,14 @@ jobs:
   # The fixture projects are compared with real runners; a difference no rule explains fails the job.
   compare:
     name: Compare with ${{ matrix.framework }} ${{ matrix.version }}
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - framework: playwright
-            version: 1.31.2
-          - framework: playwright
-            version: 1.41.2
-          - framework: playwright
-            version: 1.42.1
-          - framework: playwright
-            version: 1.63.0
-          - framework: playwright
-            version: 1.64.1
-          - framework: playwright
-            version: 1.65.1
-          - framework: playwright
-            version: 1.66.0
-          - framework: vitest
-            version: 1.6.1
-          - framework: vitest
-            version: 2.1.9
-          - framework: vitest
-            version: 3.0.9
-          - framework: vitest
-            version: 5.1.2
-          - framework: jest
-            version: 27.5.1
-          - framework: jest
-            version: 28.1.3
-          - framework: jest
-            version: 29.7.0
-          - framework: jest
-            version: 30.5.2
-          - framework: mocha
-            version: 10.8.2
-          - framework: mocha
-            version: 12.0.3
-          - framework: jasmine
-            version: 3.99.0
-          - framework: jasmine
-            version: 4.6.0
-          - framework: jasmine
-            version: 7.0.0
-          - framework: cypress
-            version: 10.11.0
-          - framework: cypress
-            version: 11.2.0
-          - framework: cypress
-            version: 12.17.4
-          - framework: cypress
-            version: 13.17.0
-          - framework: cypress
-            version: 16.5.1
-          - framework: webdriverio
-            version: 7.40.0
-          - framework: webdriverio
-            version: 8.46.0
-          - framework: webdriverio
-            version: 9.33.1
-          - framework: webdriverio
-            version: 10.2.0
-          - framework: bun
-            version: 1.2.23
-          - framework: bun
-            version: 1.3.14
-          - framework: bun
-            version: 1.4.5
-          - framework: node
-            version: 22.24.0
-          - framework: node
-            version: 24.24.0
-          - framework: node
-            version: 26.15.0
+        include: ${{ fromJSON(needs.changes.outputs.compare-matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -302,12 +344,17 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ matrix.version }}
-      - run: npm ci
-      - run: npm run compare -- ${{ matrix.framework }} ${{ matrix.version }}
+      - run: npm ci --ignore-scripts
+      - env:
+          FRAMEWORK: ${{ matrix.framework }}
+          VERSION: ${{ matrix.version }}
+        run: npm run compare -- "$FRAMEWORK" "$VERSION"
 
-  # It clones over the network, so a failure shows in the summary without blocking a merge.
+  # It clones over the network, so it runs on main, weekly schedules and manual dispatches rather than every PR,
+  # and shows in the summary without blocking a merge.
   corpus:
     name: Scan public projects
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     continue-on-error: true
@@ -319,15 +366,15 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run corpus
 
   # The one check the main ruleset requires, so jobs can be added or renamed without changing the ruleset. It fails when
   # a job failed or was cancelled. The corpus scan never blocks a merge, so it is left out.
   ci:
     name: ci
-    if: always()
-    needs: [test, lint, package, oldest-node, docs, secrets, workflows, compare]
+    if: ${{ !cancelled() }}
+    needs: [changes, test, lint, package, oldest-node, docs, secrets, workflows, compare]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

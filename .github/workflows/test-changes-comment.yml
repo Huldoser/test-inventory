@@ -11,12 +11,16 @@ permissions:
   actions: read
   pull-requests: write
 
+concurrency:
+  group: test-changes-comment-${{ github.event.workflow_run.head_branch || github.event.workflow_run.id }}
+  cancel-in-progress: false
+
 jobs:
   comment:
     if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: Huldoser/test-inventory-action@6f50713962062e303d21cfc95de638f1903abac1 # v0.6.0
+      - uses: Huldoser/test-inventory-action@df6fd15e7286be29543cfde4f6b5b4306494fccc # v0.6.1
         with:
           mode: comment

@@ -5,6 +5,10 @@ on: pull_request
 permissions:
   contents: read
 
+concurrency:
+  group: test-changes-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   scan:
     runs-on: ubuntu-latest
@@ -14,9 +18,10 @@ jobs:
         with:
           persist-credentials: false
       - id: tests
-        uses: Huldoser/test-inventory-action@6f50713962062e303d21cfc95de638f1903abac1 # v0.6.0
+        uses: Huldoser/test-inventory-action@df6fd15e7286be29543cfde4f6b5b4306494fccc # v0.6.1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-inventory-report
           path: ${{ steps.tests.outputs.report-dir }}
           if-no-files-found: ignore
+          retention-days: 1

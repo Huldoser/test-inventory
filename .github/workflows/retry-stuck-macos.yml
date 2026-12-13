@@ -10,6 +10,10 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: retry-stuck-macos-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
 jobs:
   retry:
     if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3
@@ -31,7 +35,7 @@ jobs:
             jq -r --argjson ignored "$IGNORED" '.jobs[]
               | select(.conclusion != "success" and .conclusion != "skipped")
               | select(.name as $name | $ignored | index($name) | not)
-              | "\(if .conclusion == "cancelled" and (.runner_name // "") == "" and (.steps | length) == 0
+              | "\(if (.name | test("macos"; "i")) and .conclusion == "cancelled" and (.runner_name // "") == "" and (.steps | length) == 0
                    then "stuck" else "failed" end)\t\(.name)"' > not-passed.txt
           cat not-passed.txt
           if [ ! -s not-passed.txt ] || grep -q '^failed' not-passed.txt; then
