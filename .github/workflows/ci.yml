@@ -120,10 +120,12 @@ jobs:
             package_os='["ubuntu-latest","windows-latest","macos-latest"]'
             compare_matrix=$(jq -c . <<< "$full_compare")
           fi
-          printf 'code=%s\n' "$code" >> "$GITHUB_OUTPUT"
-          printf 'test-matrix=%s\n' "$test_matrix" >> "$GITHUB_OUTPUT"
-          printf 'package-os=%s\n' "$package_os" >> "$GITHUB_OUTPUT"
-          printf 'compare-matrix=%s\n' "$compare_matrix" >> "$GITHUB_OUTPUT"
+          {
+            printf 'code=%s\n' "$code"
+            printf 'test-matrix=%s\n' "$test_matrix"
+            printf 'package-os=%s\n' "$package_os"
+            printf 'compare-matrix=%s\n' "$compare_matrix"
+          } >> "$GITHUB_OUTPUT"
 
   test:
     name: Test (Node ${{ matrix.node }}, ${{ matrix.os }})
