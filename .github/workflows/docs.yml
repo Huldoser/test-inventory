@@ -66,6 +66,9 @@ jobs:
     name: Deploy the docs
     needs: build
     runs-on: ubuntu-latest
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
     permissions:
       pages: write
       id-token: write

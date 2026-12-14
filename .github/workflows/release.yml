@@ -60,6 +60,7 @@ jobs:
       - run: npm ci --ignore-scripts
       # The tarball is tested here too, since the push to main that triggers a release runs CI in parallel.
       - run: npm test
+      - run: npm run test:pack
       - id: pack
         uses: changesets/action/pack@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
@@ -124,6 +125,9 @@ jobs:
     name: Deploy the docs
     needs: docs-build
     runs-on: ubuntu-latest
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
     permissions:
       pages: write
       id-token: write
