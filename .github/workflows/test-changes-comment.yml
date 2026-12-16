@@ -21,6 +21,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: Huldoser/test-inventory-action@df6fd15e7286be29543cfde4f6b5b4306494fccc # v0.6.1
+      - uses: Huldoser/test-inventory-action@186957768a979d8d50a991a533bc1310ab8fccad # v0.7.0
         with:
           mode: comment

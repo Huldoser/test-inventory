@@ -5,7 +5,7 @@ import path from 'node:path';
 import { Writable } from 'node:stream';
 import { afterEach, describe, expect, it } from 'vitest';
 import { run } from '../src/cli.ts';
-import { diffGit, type InventoryDiff, type SarifLog } from '../src/index.ts';
+import { diffGit, diffWorkspaceGit, type InventoryDiff, type SarifLog, type WorkspaceDiff } from '../src/index.ts';
 
 const tempDirs: string[] = [];
 
@@ -246,5 +246,95 @@ describe('diffGit', () => {
     const scanWithoutGit = await runCli(['diff', 'a.json', 'b.json', '--framework', 'vitest'], dir);
     expect(scanWithoutGit.code).toBe(2);
     expect(scanWithoutGit.stderr).toContain('require --git');
+  });
+
+  it('supports diffWorkspaceGit and CLI --all for git and saved workspace JSON diffs', async () => {
+    const dir = makeTempDir();
+    initRepo(dir);
+    mkdirSync(path.join(dir, 'tests'), { recursive: true });
+    mkdirSync(path.join(dir, 'e2e'), { recursive: true });
+    writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({ devDependencies: { vitest: '3.0.0', '@playwright/test': '1.65.0' } }),
+    );
+    writeFileSync(
+      path.join(dir, 'vitest.config.ts'),
+      "export default { test: { include: ['tests/**/*.test.ts'] } };\n",
+    );
+    writeFileSync(path.join(dir, 'playwright.config.ts'), "export default { testDir: './e2e' };\n");
+    writeFileSync(
+      path.join(dir, 'tests/orders.test.ts'),
+      "import { expect, test } from 'vitest';\ntest('prices limit order', () => { expect(price).toBe(100); });\n",
+    );
+    writeFileSync(
+      path.join(dir, 'e2e/ticket.spec.ts'),
+      "import { expect, test } from '@playwright/test';\ntest('submits order ticket', async ({ page }) => { await expect(page).toHaveTitle('Orders'); });\n",
+    );
+    git(['add', '.'], dir);
+    git(['commit', '-m', 'base'], dir);
+    const baseSha = git(['rev-parse', 'HEAD'], dir);
+
+    writeFileSync(
+      path.join(dir, 'tests/orders.test.ts'),
+      "import { expect, test } from 'vitest';\ntest.skip('prices limit order', () => { expect(price).toBe(100); });\n",
+    );
+    writeFileSync(
+      path.join(dir, 'e2e/ticket.spec.ts'),
+      "import { expect, test } from '@playwright/test';\ntest('submits order ticket', async ({ page }) => { await expect(page).toHaveTitle('Orders'); });\ntest('cancels order ticket', async ({ page }) => { await expect(page).toHaveTitle('Orders'); });\n",
+    );
+
+    const working = await diffWorkspaceGit({ root: dir, baseRef: 'main' });
+    expect(working.baseCommit).toBe(baseSha);
+    expect(working.headCommit).toBeNull();
+    expect(working.diff.frameworks).toEqual(['playwright', 'vitest']);
+    expect(working.diff.summary.added).toBe(1);
+    expect(working.diff.summary.newlySkipped).toBe(1);
+
+    const cliGitJson = await runCli(['diff', '--git', 'main', '--all'], dir);
+    expect(cliGitJson.code).toBe(0);
+    expect((JSON.parse(cliGitJson.stdout) as WorkspaceDiff).summary.newlySkipped).toBe(1);
+
+    const cliGitMd = await runCli(['diff', '--git', 'main', '--all', '--format', 'markdown'], dir);
+    expect(cliGitMd.code).toBe(0);
+    expect(cliGitMd.stdout).toContain('## playwright');
+    expect(cliGitMd.stdout).toContain('## vitest');
+
+    const cliGitSarif = await runCli(['diff', '--git', 'main', '--all', '--format', 'sarif'], dir);
+    expect(cliGitSarif.code).toBe(0);
+    expect((JSON.parse(cliGitSarif.stdout) as SarifLog).runs[0].results.map((r) => r.ruleId)).toContain(
+      'test-inventory/diff-newly-skipped',
+    );
+
+    git(['add', '.'], dir);
+    git(['commit', '-m', 'head'], dir);
+    const headSha = git(['rev-parse', 'HEAD'], dir);
+    const committed = await diffWorkspaceGit({ root: dir, baseRef: baseSha, headRef: 'HEAD' });
+    expect(committed.headCommit).toBe(headSha);
+    expect(committed.diff.summary.added).toBe(1);
+
+    // Saved workspace JSON diff via CLI, plus mismatched kind rejection and flag conflicts.
+    const ws1 = await runCli(['--all', '-o', 'ws1.json'], dir);
+    expect(ws1.code).toBe(0);
+    const single = await runCli(['--framework', 'vitest', '-o', 'single.json'], dir);
+    expect(single.code).toBe(0);
+    const wsDiff = await runCli(['diff', 'ws1.json', 'ws1.json'], dir);
+    expect(wsDiff.code).toBe(0);
+    expect((JSON.parse(wsDiff.stdout) as WorkspaceDiff).summary.unchanged).toBe(3);
+
+    const mismatch = await runCli(['diff', 'ws1.json', 'single.json'], dir);
+    expect(mismatch.code).toBe(2);
+    expect(mismatch.stderr).toContain('both files must be the same kind');
+
+    const conflictFramework = await runCli(['diff', '--git', 'main', '--all', '--framework', 'vitest'], dir);
+    expect(conflictFramework.code).toBe(2);
+    expect(conflictFramework.stderr).toContain('does not go with --framework');
+
+    const conflictVersion = await runCli(['diff', '--git', 'main', '--all', '--framework-version', '3.0.0'], dir);
+    expect(conflictVersion.code).toBe(2);
+    expect(conflictVersion.stderr).toContain('does not go with --framework-version');
+
+    const allWithoutGit = await runCli(['diff', '--all', 'ws1.json', 'ws1.json'], dir);
+    expect(allWithoutGit.code).toBe(2);
+    expect(allWithoutGit.stderr).toContain('require --git');
   });
 });

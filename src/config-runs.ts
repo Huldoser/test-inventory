@@ -1114,6 +1114,9 @@ export class ConfigRuns {
       const written = retry?.kind === 'object' ? settingAt(retry, ['runMode']) : retry;
       // Cypress takes `null` as no retries set.
       const runMode = written?.kind === 'value' && written.value === null ? null : written;
+      const testTimeout = atLeast(this.version, 16, 6)
+        ? (settingAt(config.settings, [type, 'testTimeout']) ?? settingAt(config.settings, ['testTimeout']))
+        : null;
       const about: ProjectAbout = {
         name: type,
         testDir: folder,
@@ -1125,7 +1128,7 @@ export class ConfigRuns {
         grep: null,
         grepRoot: folder,
         runsByDefault: true,
-        defaults: { ...NO_DEFAULTS, retry: runMode },
+        defaults: { ...NO_DEFAULTS, timeout: testTimeout, retry: runMode },
       };
       projects.push({
         config,

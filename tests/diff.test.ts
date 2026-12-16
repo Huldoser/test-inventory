@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { diffInventories, formatDiffMarkdown, scanSource, type Inventory } from '../src/index.ts';
+import {
+  diffInventories,
+  diffWorkspace,
+  formatDiffMarkdown,
+  scanSource,
+  type Framework,
+  type Inventory,
+  type WorkspaceInventory,
+} from '../src/index.ts';
+import { workspaceSummary } from '../src/workspace.ts';
 
 const code = `import { test, expect } from 'vitest';
 test('quotes the bid', () => expect(187.25).toBeGreaterThan(0));
@@ -273,4 +282,95 @@ it.each([
   { configs: [{ projects: ['quotes'] }] },
 ])('refuses malformed records when filling missing cost fields in %j', (fields) => {
   expect(() => diffInventories({ ...inventory(), ...fields } as Inventory, inventory())).toThrow('complete schema v1');
+});
+
+describe('diffWorkspace', () => {
+  const makeWorkspace = (inventories: Inventory[], version?: string): WorkspaceInventory => {
+    const tool = { name: 'test-inventory' as const, version: version ?? inventories.at(0)?.tool.version ?? '0.17.0' };
+    const uniqueFiles = new Set(inventories.flatMap((item) => item.files.map((file) => file.relativeFilePath)));
+    return {
+      schemaVersion: 1,
+      tool,
+      frameworks: inventories.map((item) => item.framework),
+      summary: workspaceSummary(inventories, uniqueFiles.size),
+      inventories,
+    };
+  };
+
+  it('diffs multi-runner workspaces, handles added/removed runners, unknown frameworks, warnings and Markdown output', () => {
+    const vitestBefore = scanSource({
+      code: "import { expect, test } from 'vitest';\ntest('prices limit order', () => { expect(1).toBe(1); });\n",
+      relativeFilePath: 'tests/pricing.test.ts',
+      framework: 'vitest',
+    });
+    const vitestAfter = scanSource({
+      code: "import { expect, test } from 'vitest';\ntest.skip('prices limit order', () => { expect(1).toBe(1); });\n",
+      relativeFilePath: 'tests/pricing.test.ts',
+      framework: 'vitest',
+    });
+    const playwrightAfter = scanSource({
+      code: "import { test } from '@playwright/test';\ntest('places market order', async () => {});\n",
+      relativeFilePath: 'e2e/orders.spec.ts',
+      framework: 'playwright',
+    });
+    const jestBefore = scanSource({
+      code: "import { test } from '@jest/globals';\ntest('settles legacy trade', () => {});\n",
+      relativeFilePath: 'legacy/settle.test.ts',
+      framework: 'jest',
+    });
+    const openSet = { ...vitestBefore, framework: 'ava' as Framework };
+
+    const before = makeWorkspace([vitestBefore, jestBefore, openSet]);
+    const after = makeWorkspace([playwrightAfter, vitestAfter, openSet]);
+    const diff = diffWorkspace(before, after);
+
+    expect(diff.frameworks).toEqual(['playwright', 'vitest', 'jest', 'ava']);
+    expect(diff.hashesComparable).toBe(true);
+    expect(diff.summary.added).toBe(1);
+    expect(diff.summary.removed).toBe(1);
+    expect(diff.summary.newlySkipped).toBe(1);
+    expect(diff.summary.unchanged).toBe(1);
+    expect(diff.warnings).toEqual([]);
+
+    const markdown = formatDiffMarkdown(diff);
+    expect(markdown).toContain(
+      'Test inventory diff (playwright, vitest, jest, ava): 1 added, 1 removed, 1 changed, 1 unchanged.',
+    );
+    expect(markdown).toContain('## playwright');
+    expect(markdown).toContain('## vitest');
+    expect(markdown).toContain('## jest');
+    expect(markdown).not.toContain('## ava');
+
+    const emptyDiff = diffWorkspace(makeWorkspace([], '0.16.0'), makeWorkspace([], '0.17.0'));
+    expect(emptyDiff.frameworks).toEqual([]);
+    expect(emptyDiff.hashesComparable).toBe(false);
+    expect(emptyDiff.warnings[0]).toContain('Tool versions differ');
+    const emptyMarkdown = formatDiffMarkdown(emptyDiff);
+    expect(emptyMarkdown).toContain('Test inventory diff (no runners): 0 added, 0 removed, 0 changed, 0 unchanged.');
+    expect(emptyMarkdown).toContain('Tool versions differ');
+
+    const withError = scanSource({
+      code: 'import { test } from "vitest";\ntest("broken", () => {',
+      relativeFilePath: 'tests/broken.test.ts',
+      framework: 'vitest',
+    });
+    const errorDiff = diffWorkspace(makeWorkspace([withError]), makeWorkspace([vitestAfter]));
+    expect(errorDiff.warnings.some((warning) => warning.includes('At least one scan has errors'))).toBe(true);
+  });
+
+  it('rejects malformed workspace inventories and duplicate frameworks', () => {
+    const vitestInv = scanSource({
+      code: "import { test } from 'vitest';\ntest('prices limit order', () => {});\n",
+      relativeFilePath: 'tests/pricing.test.ts',
+      framework: 'vitest',
+    });
+    const valid = makeWorkspace([vitestInv]);
+    expect(() => diffWorkspace(null as unknown as WorkspaceInventory, valid)).toThrow('workspace JSON inventory');
+    expect(() => diffWorkspace({ ...valid, schemaVersion: 2 } as unknown as WorkspaceInventory, valid)).toThrow(
+      'workspace JSON inventory',
+    );
+    expect(() => diffWorkspace({ ...valid, inventories: [vitestInv, vitestInv] }, valid)).toThrow(
+      'duplicate inventories for framework "vitest"',
+    );
+  });
 });

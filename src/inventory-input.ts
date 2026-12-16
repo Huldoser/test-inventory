@@ -1,6 +1,6 @@
 import schema from '../schema/v1.json' with { type: 'json' };
 import { OptionsError } from './options.ts';
-import type { Inventory } from './types.ts';
+import type { Inventory, WorkspaceInventory } from './types.ts';
 
 interface Schema {
   $ref?: string;
@@ -103,4 +103,35 @@ export function checkInventory(value: unknown, name: string): Inventory {
   if (ids.size !== inventory.tests.length)
     throw new OptionsError(`${name} contains duplicate test ids. Scan it again without combining inventories.`);
   return inventory;
+}
+
+/** Validates a saved multi-runner workspace scan before diffing. */
+export function checkWorkspaceInventory(value: unknown, name: string): WorkspaceInventory {
+  const invalidWorkspace = () =>
+    new OptionsError(
+      `${name} must be a complete schema v1 workspace JSON inventory from --all, without --fields or --format jsonl.`,
+    );
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw invalidWorkspace();
+  const object = value as Record<string, unknown>;
+  if (
+    object.schemaVersion !== 1 ||
+    !matches(object.tool, definitions.Tool) ||
+    !matches(object.summary, definitions.Summary) ||
+    !Array.isArray(object.frameworks) ||
+    !object.frameworks.every((item) => typeof item === 'string') ||
+    !Array.isArray(object.inventories)
+  ) {
+    throw invalidWorkspace();
+  }
+  const inventories = object.inventories.map((item, index) => checkInventory(item, `${name}.inventories[${index}]`));
+  const seen = new Set<string>();
+  for (const inv of inventories) {
+    if (seen.has(inv.framework)) {
+      throw new OptionsError(
+        `${name} contains duplicate inventories for framework "${inv.framework}". Scan it again with --all.`,
+      );
+    }
+    seen.add(inv.framework);
+  }
+  return { ...(object as unknown as WorkspaceInventory), inventories };
 }

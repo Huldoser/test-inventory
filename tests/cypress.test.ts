@@ -73,6 +73,34 @@ describe('watchlist', function () {
     expect(codes(inventory)).toEqual(found);
   });
 
+  it('reads testTimeout in a suite or test config from Cypress 16.6, and ignores it before 16.6', () => {
+    const source = `
+describe('order ticket', { testTimeout: 30_000 }, () => {
+  it('places a market order', () => {});
+  it('places a limit order', { testTimeout: 10_000 }, () => {});
+  it('waits for settlement', { testTimeout: 0 }, () => {});
+  it('streams fills', { testTimeout: Number(process.env.TIMEOUT) }, () => {});
+});
+`;
+    const from166 = scanCypress(source, { frameworkVersion: '16.6.0' });
+    expect(from166.tests.map((test) => [test.title, test.timeout, test.timeoutSource])).toEqual([
+      ['places a market order', 30_000, 'suite'],
+      ['places a limit order', 10_000, 'test'],
+      ['waits for settlement', 0, 'test'],
+      ['streams fills', 30_000, 'suite'],
+    ]);
+    expect(codes(from166)).toEqual(['unresolved-option']);
+
+    const before166 = scanCypress(source, { frameworkVersion: '16.5.1' });
+    expect(before166.tests.map((test) => [test.title, test.timeout, test.timeoutSource])).toEqual([
+      ['places a market order', null, null],
+      ['places a limit order', null, null],
+      ['waits for settlement', null, null],
+      ['streams fills', null, null],
+    ]);
+    expect(codes(before166)).toEqual([]);
+  });
+
   it('reports this.retries() in a describe and .retries() after a test or describe, which throw and fail the spec', () => {
     const inDescribe = scanCypress(
       "describe('watchlist', function () {\n  this.retries(2);\n  it('adds a symbol', () => {});\n});",

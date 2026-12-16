@@ -255,7 +255,7 @@ say which: `test`, `suite`, `file` or `config`, or `null` when nothing sets it, 
 2. The same calls in a `beforeEach` around the test, which runs before the body. In `beforeAll` and `afterAll` they
    set the hook's own timeout, and an `afterEach` runs after the body, so those are left out.
 3. The test's own options, such as Vitest's and Bun's `timeout`, `retry` and `repeats`, node:test's `timeout`,
-   Cypress's `retries`, Mocha's `this.timeout()` and `this.retries()` in the test, or a timeout after the body, as in
+   Cypress's `retries` and (from 16.6) `testTimeout`, Mocha's `this.timeout()` and `this.retries()` in the test, or a timeout after the body, as in
    `test(title, fn, 30_000)`.
 4. Each describe around the test, from the innermost out, and then the file: Playwright's
    `test.describe.configure({ timeout, retries })`, `test.setTimeout()` and `test.slow()` written in the describe, and

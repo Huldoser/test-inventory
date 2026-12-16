@@ -1,8 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { Ajv, type SchemaObject } from 'ajv';
 import { describe, expect, it } from 'vitest';
-import { diffSchemaPath, generateSchema, schemaPath, workspaceSchemaPath } from '../scripts/schema.ts';
-import { diffInventories, scanWorkspace } from '../src/index.ts';
+import {
+  diffSchemaPath,
+  generateSchema,
+  schemaPath,
+  workspaceDiffSchemaPath,
+  workspaceSchemaPath,
+} from '../scripts/schema.ts';
+import { diffInventories, diffWorkspace, scanWorkspace } from '../src/index.ts';
 import { PLAYWRIGHT_IMPORT, scanPlaywright, schema, strictSchema } from './helpers.ts';
 import { PLAYWRIGHT_PACKAGE, project } from './project.ts';
 
@@ -37,8 +43,15 @@ describe('schema/workspace-v1.json', () => {
       'playwright.config.ts': 'export default {};\n',
       'orders.spec.ts': `${PLAYWRIGHT_IMPORT}\ntest('cancels an open limit order', async () => {});\n`,
     });
-    expect(validateWorkspace(await scanWorkspace({ root }))).toBe(true);
+    const workspace = await scanWorkspace({ root });
+    expect(validateWorkspace(workspace)).toBe(true);
     expect(validateWorkspace({ schemaVersion: 1, inventories: [] })).toBe(false);
+
+    const writtenDiff = readFileSync(workspaceDiffSchemaPath, 'utf8');
+    expect(writtenDiff).toBe(generateSchema('workspaceDiff'));
+    const validateWorkspaceDiff = new Ajv({ allErrors: true }).compile(JSON.parse(writtenDiff));
+    expect(validateWorkspaceDiff(diffWorkspace(workspace, workspace))).toBe(true);
+    expect(validateWorkspaceDiff({ schemaVersion: 1, diffs: [] })).toBe(false);
   }, 20_000);
 });
 

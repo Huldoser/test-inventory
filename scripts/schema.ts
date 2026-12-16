@@ -8,6 +8,7 @@ const root = path.resolve(import.meta.dirname, '..');
 export const schemaPath = path.join(root, 'schema', 'v1.json');
 export const diffSchemaPath = path.join(root, 'schema', 'diff-v1.json');
 export const workspaceSchemaPath = path.join(root, 'schema', 'workspace-v1.json');
+export const workspaceDiffSchemaPath = path.join(root, 'schema', 'workspace-diff-v1.json');
 
 /** Sets that later releases may add values to; a reader of v1 must accept a value it doesn't know yet. */
 const OPEN_SETS = [
@@ -24,6 +25,7 @@ const SCHEMA_KINDS = {
   inventory: { type: 'Inventory', file: 'v1' },
   diff: { type: 'InventoryDiff', file: 'diff-v1' },
   workspace: { type: 'WorkspaceInventory', file: 'workspace-v1' },
+  workspaceDiff: { type: 'WorkspaceDiff', file: 'workspace-diff-v1' },
 } as const;
 
 export function generateSchema(kind: keyof typeof SCHEMA_KINDS = 'inventory'): string {
@@ -56,4 +58,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   writeFileSync(schemaPath, generateSchema());
   writeFileSync(diffSchemaPath, generateSchema('diff'));
   writeFileSync(workspaceSchemaPath, generateSchema('workspace'));
+  writeFileSync(workspaceDiffSchemaPath, generateSchema('workspaceDiff'));
 }
