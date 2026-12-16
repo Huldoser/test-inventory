@@ -1,5 +1,11 @@
 # test-inventory
 
+## 0.18.0
+
+### Minor Changes
+
+- [#192](https://github.com/Huldoser/test-inventory/pull/192) [`675d001`](https://github.com/Huldoser/test-inventory/commit/675d001b014fd6778a27cbf09bbc11b8876ddac5) - Add multi-runner workspace diffing (`test-inventory diff --git <baseRef> [headRef] --all`, `test-inventory diff old-workspace.json new-workspace.json`, `diffWorkspace()`, `diffWorkspaceGit()`, `formatDiffMarkdown()` / `formatDiffSarif()` support for `WorkspaceDiff`, and `schema/workspace-diff-v1.json`), support Cypress 16.6 `testTimeout` in configs, suites and tests, and update `oxc-parser` to 0.163.0 and `minimatch` to 11.0.13.
+
 ## 0.17.0
 
 ### Minor Changes
