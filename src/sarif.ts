@@ -1,4 +1,4 @@
-import type { InventoryDiff, TestChange } from './diff.ts';
+import type { InventoryDiff, TestChange, WorkspaceDiff } from './diff.ts';
 import type { Diagnostic, FixedWaits, Inventory, TestRecord, WorkspaceInventory } from './types.ts';
 
 /** SARIF 2.1.0 severity level. */
@@ -446,8 +446,11 @@ function diffResultsFor(change: TestChange, hashesComparable: boolean): SarifRes
   return out;
 }
 
-/** Formats test regressions from an inventory diff as a SARIF 2.1.0 log. */
-export function formatDiffSarif(diff: InventoryDiff): SarifLog {
-  const results = diff.changes.flatMap((change) => diffResultsFor(change, diff.hashesComparable));
+/** Formats test regressions from an inventory or workspace diff as a SARIF 2.1.0 log. */
+export function formatDiffSarif(diff: InventoryDiff | WorkspaceDiff): SarifLog {
+  const results =
+    'diffs' in diff
+      ? diff.diffs.flatMap((entry) => entry.changes.flatMap((change) => diffResultsFor(change, entry.hashesComparable)))
+      : diff.changes.flatMap((change) => diffResultsFor(change, diff.hashesComparable));
   return sarifLog(diff.tool.version, DIFF_RULES, results);
 }

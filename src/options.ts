@@ -91,7 +91,7 @@ export interface ScanSourceOptions {
   assertionHelpers?: string[];
 }
 
-const FRAMEWORKS: readonly Framework[] = [
+export const FRAMEWORKS: readonly Framework[] = [
   'playwright',
   'vitest',
   'jest',

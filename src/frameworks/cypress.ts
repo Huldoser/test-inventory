@@ -41,8 +41,8 @@ export class CypressAdapter extends MochaAdapter {
 
   /**
    * Cypress's test config: `retries`, a count or `{ runMode, openMode }`, of which `cypress run` takes `runMode`;
-   * `browser`, which skips the test in the browsers it leaves out; `@cypress/grep`'s `tags`; and `env`, which Cypress
-   * 16 refuses in a test's config.
+   * `testTimeout` (from Cypress 16.6), a duration in milliseconds (`0` for no limit); `browser`, which skips the test
+   * in the browsers it leaves out; `@cypress/grep`'s `tags`; and `env`, which Cypress 16 refuses in a test's config.
    */
   protected override withOptions(
     declared: TestDeclaration | SuiteDeclaration,
@@ -51,11 +51,16 @@ export class CypressAdapter extends MochaAdapter {
   ): void {
     const read = readOptions(this.file, context.scopes, options);
     const { problems, details } = declared;
-    problems.push(...unresolvedOptions(this.file, read, 'its retries, tags and browser are missing'));
+    problems.push(...unresolvedOptions(this.file, read, 'its retries, timeout, tags and browser are missing'));
     const retries = read.values.get('retries');
     if (retries) {
       const count = this.retryCount(retries, context, problems);
       if (count !== null) details.run = { ...details.run, retry: { count, delay: null, condition: null } };
+    }
+    const testTimeout = read.values.get('testTimeout');
+    if (testTimeout && atLeast(this.file.version, 16, 6)) {
+      const timeout = readCount(this.file, 'testTimeout', testTimeout, problems);
+      if (timeout !== null) details.run = { ...details.run, timeout };
     }
     const tags = read.values.get('tags');
     if (tags) details.tags.push(...readStrings(this.file, context.scopes, tags).values);

@@ -21,13 +21,17 @@ Or scan git revisions directly without saving intermediate JSON files or modifyi
 # Compare origin/main against the current working tree
 test-inventory diff --git origin/main --format markdown
 
+# Compare every detected runner in a multi-runner workspace
+test-inventory diff --git origin/main --all --format markdown
+
 # Compare two commits and write SARIF 2.1.0 findings
 test-inventory diff --git v1.0.0 HEAD --format sarif --output test-diff.sarif
 ```
 
 `--git` reads the committed tree via `git ls-tree` and `git cat-file --batch` into a temporary directory outside the
-project (skipping symlinks and submodules) and deletes it when done. It accepts scan options such as `--pattern`,
-`--framework`, `--root`, `--ignore`, `--expand-cases`, `--test-package` and `--assertion-helper`.
+project (skipping symlinks and submodules) and deletes it when done. It accepts scan options such as `--all`, `--pattern`,
+`--framework`, `--root`, `--ignore`, `--expand-cases`, `--test-package` and `--assertion-helper`. Saved `--all`
+workspace scans can also be compared directly with `test-inventory diff base-workspace.json head-workspace.json`.
 
 Use the same test-inventory version, framework, root, patterns, filters and `--expand-cases` setting for both scans.
 Save the scans before changing revisions. Do not use `--fields` or `--format jsonl`: the diff needs complete records.
@@ -96,10 +100,11 @@ matching the complete schema v1 format are refused. Complete records saved befor
 
 ## Library and schema
 
-Use `diffInventories(before, after)`, `diffGit(options)`, `formatDiffMarkdown(diff)` and `formatDiffSarif(diff)` from
-the library. Neither mutates the inventories.
-The [library reference](/guide/library#diffinventories) includes their types. The diff has its own schema, exported
-as `test-inventory/schema/diff-v1.json`; `schemaVersion: 1` in a diff refers to that format, not the inventory format.
+Use `diffInventories(before, after)`, `diffWorkspace(before, after)`, `diffGit(options)`, `diffWorkspaceGit(options)`,
+`formatDiffMarkdown(diff)` and `formatDiffSarif(diff)` from the library. Neither mutates the inventories.
+The [library reference](/guide/library#diffinventories) includes their types. The diff formats have their own schemas,
+exported as `test-inventory/schema/diff-v1.json` and `test-inventory/schema/workspace-diff-v1.json`; `schemaVersion: 1`
+in a diff refers to those formats, not the inventory format.
 
 Markdown escapes titles and paths as text. To put the report in a pull request, let a workflow with write permission
 post the saved report. For forks, keep scanning in an unprivileged pull-request workflow, then have a separate

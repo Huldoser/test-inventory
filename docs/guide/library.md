@@ -152,24 +152,36 @@ console.log(formatDiffMarkdown(diff));
 
 The comparison validates the inventories at runtime. A TypeScript annotation on parsed JSON is not validation.
 
+## diffWorkspace
+
+Compares two saved multi-runner workspace inventories (`--all` / `scanWorkspace()`), diffing each runner independently
+and combining their summaries and warnings. Runners present in only one revision are compared against an empty
+inventory so their tests appear as additions or removals.
+
+<!-- types: diffWorkspace, WorkspaceDiff -->
+
 ## formatDiffMarkdown
 
-Formats a diff as a Markdown summary and table. Titles and paths are escaped as text.
+Formats a single-runner or workspace diff as a Markdown summary and table. Titles and paths are escaped as text.
 
 <!-- types: formatDiffMarkdown -->
 
-## diffGit
+## diffGit and diffWorkspaceGit
 
 Scans a git revision (`baseRef`) and compares it against the current working tree or another git revision (`headRef`)
-without modifying the repository. Returns the resolved commit SHAs alongside the `InventoryDiff`.
+without modifying the repository. Returns the resolved commit SHAs alongside the `InventoryDiff` (`diffGit`) or
+`WorkspaceDiff` (`diffWorkspaceGit`).
 
-<!-- types: diffGit, GitDiffOptions, GitDiffResult -->
+<!-- types: diffGit, GitDiffOptions, GitDiffResult, diffWorkspaceGit, WorkspaceGitDiffOptions, WorkspaceGitDiffResult -->
 
 ```ts
-import { diffGit, formatDiffMarkdown } from 'test-inventory';
+import { diffGit, diffWorkspaceGit, formatDiffMarkdown } from 'test-inventory';
 
 const { baseCommit, diff } = await diffGit({ baseRef: 'origin/main', framework: 'playwright' });
 console.log(baseCommit, formatDiffMarkdown(diff));
+
+const workspace = await diffWorkspaceGit({ baseRef: 'origin/main' });
+console.log(formatDiffMarkdown(workspace.diff));
 ```
 
 ## formatSarif and formatDiffSarif
@@ -201,9 +213,11 @@ version of the format it understands:
 import schema from 'test-inventory/schema/v1.json' with { type: 'json' };
 import diffSchema from 'test-inventory/schema/diff-v1.json' with { type: 'json' };
 import workspaceSchema from 'test-inventory/schema/workspace-v1.json' with { type: 'json' };
+import workspaceDiffSchema from 'test-inventory/schema/workspace-diff-v1.json' with { type: 'json' };
 ```
 
 It is also published at [huldoser.github.io/test-inventory/schema/v1.json](https://huldoser.github.io/test-inventory/schema/v1.json),
 the URL in its `$id`. The diff and workspace schemas are published at
-[schema/diff-v1.json](https://huldoser.github.io/test-inventory/schema/diff-v1.json) and
-[schema/workspace-v1.json](https://huldoser.github.io/test-inventory/schema/workspace-v1.json).
+[schema/diff-v1.json](https://huldoser.github.io/test-inventory/schema/diff-v1.json),
+[schema/workspace-v1.json](https://huldoser.github.io/test-inventory/schema/workspace-v1.json) and
+[schema/workspace-diff-v1.json](https://huldoser.github.io/test-inventory/schema/workspace-diff-v1.json).

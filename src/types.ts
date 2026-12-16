@@ -647,3 +647,19 @@ export interface InventoryDiff {
   clones: { before: CloneGroup[]; after: CloneGroup[] };
   warnings: string[];
 }
+
+/** The deterministic comparison of two multi-runner workspace scans. */
+export interface WorkspaceDiff {
+  schemaVersion: 1;
+  tool: Tool;
+  /** Canonical list of frameworks present in either workspace scan. */
+  frameworks: Framework[];
+  beforeToolVersion: string;
+  afterToolVersion: string;
+  hashesComparable: boolean;
+  /** Combined category counts across every runner diff. */
+  summary: Record<ChangeKind | 'changed' | 'unchanged', number>;
+  /** One inventory diff per framework, in canonical framework order. */
+  diffs: InventoryDiff[];
+  warnings: string[];
+}

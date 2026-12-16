@@ -21,7 +21,7 @@ export function vitestCaseTitle(
   truncate: number | null = 40,
 ): string | null {
   const rules = version === null || version[0] >= 5 ? 5 : version[0];
-  const isFirst3 = version !== null && version[0] === 3 && version[1] === 0;
+  const isFirst3 = version?.[0] === 3 && version[1] === 0;
   let text = template;
   if (text.includes('%#') || (!isFirst3 && text.includes('%$'))) {
     text = text.replace(/%%/g, ESCAPED).replace(/%#/g, String(index));

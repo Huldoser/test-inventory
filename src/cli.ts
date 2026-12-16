@@ -19,9 +19,9 @@ import { OptionsError, toPosixPath } from './options.ts';
 import { scan } from './scan.ts';
 import type { Framework, Inventory, TestRecord, TestState, WorkspaceInventory } from './types.ts';
 import { toolVersion } from './version.ts';
-import { diffInventories } from './diff.ts';
+import { diffInventories, diffWorkspace } from './diff.ts';
 import { formatDiffMarkdown } from './diff-markdown.ts';
-import { diffGit } from './git-diff.ts';
+import { diffGit, diffWorkspaceGit } from './git-diff.ts';
 import { formatDiffSarif, formatSarif } from './sarif.ts';
 import { scanWorkspace } from './workspace.ts';
 
@@ -38,7 +38,7 @@ export interface Io {
 
 export const HELP = `Usage: test-inventory [glob...] [options]
        test-inventory diff old.json new.json [--format json|markdown|sarif] [--pretty] [--output file]
-       test-inventory diff --git <baseRef> [headRef] [scan options] [--format json|markdown|sarif] [--pretty] [--output file]
+       test-inventory diff --git <baseRef> [headRef] [--all] [scan options] [--format json|markdown|sarif] [--pretty] [--output file]
 
 Lists the tests in the matching files as JSON, read from the source code without running them. Without globs, the
 test files are those the runner's configs in the root and the folders below it run, or for node:test and Bun those
@@ -160,6 +160,7 @@ async function runDiff(argv: string[], io: Io): Promise<number> {
       strict: true,
       options: {
         git: { type: 'boolean' },
+        all: { type: 'boolean' },
         pattern: { type: 'string', multiple: true },
         framework: { type: 'string' },
         root: { type: 'string' },
@@ -182,9 +183,9 @@ async function runDiff(argv: string[], io: Io): Promise<number> {
   if (values.help) {
     io.stdout.write(
       `Usage: test-inventory diff old.json new.json [--format json|markdown|sarif] [--pretty] [--output file]
-       test-inventory diff --git <baseRef> [headRef] [--pattern <glob>] [--framework <name>] [--root <dir>] [--format json|markdown|sarif] [--pretty] [--output file]
+       test-inventory diff --git <baseRef> [headRef] [--all] [--pattern <glob>] [--framework <name>] [--root <dir>] [--format json|markdown|sarif] [--pretty] [--output file]
 
-Compares complete JSON inventories, or scans git revisions directly with --git (comparing <baseRef> against the working tree, or against [headRef]).
+Compares complete JSON inventories (single-runner or --all workspace scans), or scans git revisions directly with --git (comparing <baseRef> against the working tree, or against [headRef]).
 `,
     );
     return FINISHED;
@@ -194,6 +195,7 @@ Compares complete JSON inventories, or scans git revisions directly with --git (
   if (format === 'markdown' && values.pretty)
     return fail('--pretty indents JSON, so it does not go with --format markdown.');
   const hasScanOption =
+    values.all !== undefined ||
     values.pattern !== undefined ||
     values.framework !== undefined ||
     values.root !== undefined ||
@@ -205,24 +207,45 @@ Compares complete JSON inventories, or scans git revisions directly with --git (
     values['assertion-helper'] !== undefined;
   let result;
   if (values.git) {
+    if (values.all && values.framework !== undefined) {
+      return fail('--all scans every detected runner, so it does not go with --framework.');
+    }
+    if (values.all && values['framework-version'] !== undefined) {
+      return fail('--all scans every detected runner, so it does not go with --framework-version.');
+    }
     if (positionals.length < 1 || positionals.length > 2) {
       return fail('pass a base git ref, and optionally a head git ref: --git <baseRef> [headRef].');
     }
     try {
-      const gitResult = await diffGit({
-        baseRef: positionals[0],
-        headRef: positionals[1],
-        patterns: values.pattern,
-        framework: values.framework as Framework | undefined,
-        root: path.resolve(io.cwd, values.root ?? '.'),
-        ignore: values.ignore ?? [],
-        frameworkVersion: values['framework-version'],
-        comments: values.comments as 'all' | undefined,
-        expandCases: values['expand-cases'],
-        testPackages: values['test-package'],
-        assertionHelpers: values['assertion-helper'],
-      });
-      result = gitResult.diff;
+      if (values.all) {
+        const gitResult = await diffWorkspaceGit({
+          baseRef: positionals[0],
+          headRef: positionals[1],
+          patterns: values.pattern,
+          root: path.resolve(io.cwd, values.root ?? '.'),
+          ignore: values.ignore ?? [],
+          comments: values.comments as 'all' | undefined,
+          expandCases: values['expand-cases'],
+          testPackages: values['test-package'],
+          assertionHelpers: values['assertion-helper'],
+        });
+        result = gitResult.diff;
+      } else {
+        const gitResult = await diffGit({
+          baseRef: positionals[0],
+          headRef: positionals[1],
+          patterns: values.pattern,
+          framework: values.framework as Framework | undefined,
+          root: path.resolve(io.cwd, values.root ?? '.'),
+          ignore: values.ignore ?? [],
+          frameworkVersion: values['framework-version'],
+          comments: values.comments as 'all' | undefined,
+          expandCases: values['expand-cases'],
+          testPackages: values['test-package'],
+          assertionHelpers: values['assertion-helper'],
+        });
+        result = gitResult.diff;
+      }
     } catch (error) {
       if (error instanceof OptionsError) {
         return fail(error.message.replace(/^[\w.]+/, (name) => FLAGS[name]));
@@ -233,7 +256,7 @@ Compares complete JSON inventories, or scans git revisions directly with --git (
     if (hasScanOption) return fail('scan options such as --framework and --root require --git.');
     if (positionals.length !== 2) return fail('pass two inventory files: old.json new.json.');
     try {
-      const inputs: Inventory[] = [];
+      const inputs: (Inventory | WorkspaceInventory)[] = [];
       for (const file of positionals) {
         let content: string;
         try {
@@ -242,12 +265,23 @@ Compares complete JSON inventories, or scans git revisions directly with --git (
           return fail(`could not read ${file}: ${readFailure(error)}.`);
         }
         try {
-          inputs.push(JSON.parse(content) as Inventory);
+          inputs.push(JSON.parse(content) as Inventory | WorkspaceInventory);
         } catch {
           return fail(`${file} is not a JSON inventory. Save a scan without --format jsonl.`);
         }
       }
-      result = diffInventories(inputs[0], inputs[1]);
+      const isWorkspace = (value: unknown) =>
+        typeof value === 'object' && value !== null && !Array.isArray(value) && 'inventories' in value;
+      const firstIsWorkspace = isWorkspace(inputs[0]);
+      const secondIsWorkspace = isWorkspace(inputs[1]);
+      if (firstIsWorkspace !== secondIsWorkspace) {
+        return fail(
+          'both files must be the same kind: pass two single-runner inventories or two --all workspace inventories.',
+        );
+      }
+      result = firstIsWorkspace
+        ? diffWorkspace(inputs[0] as WorkspaceInventory, inputs[1] as WorkspaceInventory)
+        : diffInventories(inputs[0] as Inventory, inputs[1] as Inventory);
     } catch (error) {
       return fail((error as Error).message);
     }

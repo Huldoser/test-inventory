@@ -7,9 +7,10 @@ description: The test-inventory command, its options and exit codes, and how it 
 This page describes scan options, followed by file and version detection. For an unexpected result, use
 [troubleshooting](/guide/troubleshooting).
 
-To compare saved scans or git revisions, use `test-inventory diff old.json new.json` or
-`test-inventory diff --git <baseRef> [headRef]`. It takes `--format json` (default), `--format markdown` or
-`--format sarif`, `--pretty` for JSON/SARIF, and `--output` (`-o`). See [Compare inventories](/guide/diff).
+To compare saved scans or git revisions, use `test-inventory diff old.json new.json` (for either single-runner or
+`--all` workspace JSON scans) or `test-inventory diff --git <baseRef> [headRef] [--all]`. It takes `--format json`
+(default), `--format markdown` or `--format sarif`, `--pretty` for JSON/SARIF, and `--output` (`-o`). See
+[Compare inventories](/guide/diff).
 
 ```sh
 test-inventory [glob...] [options]

@@ -4,10 +4,18 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { diffInventories, type InventoryDiff } from './diff.ts';
-import { checkObject, checkSignal, checkString, invalid, toPosixPath, type ScanOptions } from './options.ts';
+import { diffInventories, diffWorkspace, type InventoryDiff, type WorkspaceDiff } from './diff.ts';
+import {
+  checkObject,
+  checkSignal,
+  checkString,
+  invalid,
+  toPosixPath,
+  type ScanOptions,
+  type WorkspaceScanOptions,
+} from './options.ts';
 import { scan } from './scan.ts';
-import type { Inventory } from './types.ts';
+import { scanWorkspace } from './workspace.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -27,6 +35,24 @@ export interface GitDiffResult {
   headCommit: string | null;
   /** The inventory diff between base and head. */
   diff: InventoryDiff;
+}
+
+/** Options for comparing multi-runner workspace scans across git revisions. */
+export interface WorkspaceGitDiffOptions extends WorkspaceScanOptions {
+  /** Git commit, branch or tag to scan as the base revision. */
+  baseRef: string;
+  /** Optional git commit, branch or tag to scan as the head revision; omit to compare against the working tree. */
+  headRef?: string;
+}
+
+/** Result of comparing multi-runner workspace scans across git revisions. */
+export interface WorkspaceGitDiffResult {
+  /** Resolved 40-character commit SHA of `baseRef`. */
+  baseCommit: string;
+  /** Resolved 40-character commit SHA of `headRef`, or `null` when comparing against the working tree. */
+  headCommit: string | null;
+  /** The workspace diff between base and head. */
+  diff: WorkspaceDiff;
 }
 
 interface TreeEntry {
@@ -106,13 +132,13 @@ async function materializeBlobs(
 }
 
 /** Materializes a committed git tree under a disposable temporary directory outside the project and scans it. */
-async function scanGitCommit(
+async function withGitCommit<T>(
   commit: string,
   toplevel: string,
   subpath: string,
-  scanOptions: ScanOptions,
   signal: AbortSignal | null,
-): Promise<Inventory> {
+  run: (root: string) => Promise<T>,
+): Promise<T> {
   const treeArgs = subpath === '' ? ['ls-tree', '-r', '-z', commit] : ['ls-tree', '-r', '-z', commit, '--', subpath];
   const raw = await runGit(treeArgs, toplevel, signal);
   const prefix = subpath === '' ? '' : `${subpath}/`;
@@ -132,17 +158,20 @@ async function scanGitCommit(
   const tempRoot = await realpath(await mkdtemp(path.join(tmpdir(), 'test-inventory-git-')));
   try {
     await materializeBlobs(entries, tempRoot, toplevel, signal);
-    return await scan({ ...scanOptions, root: tempRoot });
+    return await run(tempRoot);
   } finally {
     await rm(tempRoot, { recursive: true, force: true });
   }
 }
 
-/**
- * Compares test inventories between `baseRef` and either `headRef` or the current working tree, without modifying
- * the repository or creating worktrees inside it.
- */
-export async function diffGit(options: GitDiffOptions): Promise<GitDiffResult> {
+async function resolveGitContext(options: unknown): Promise<{
+  toplevel: string;
+  realRoot: string;
+  subpath: string;
+  baseCommit: string;
+  headCommit: string | null;
+  signal: AbortSignal | null;
+}> {
   const checked = checkObject(options, 'options');
   const baseRef = checkRef(checked.baseRef, 'options.baseRef');
   const headRef = checked.headRef === undefined ? null : checkRef(checked.headRef, 'options.headRef');
@@ -167,6 +196,15 @@ export async function diffGit(options: GitDiffOptions): Promise<GitDiffResult> {
   const subpath = toPosixPath(path.relative(toplevel, realRoot));
   const baseCommit = await resolveCommit(baseRef, 'options.baseRef', toplevel, signal);
   const headCommit = headRef === null ? null : await resolveCommit(headRef, 'options.headRef', toplevel, signal);
+  return { toplevel, realRoot, subpath, baseCommit, headCommit, signal };
+}
+
+/**
+ * Compares test inventories between `baseRef` and either `headRef` or the current working tree, without modifying
+ * the repository or creating worktrees inside it.
+ */
+export async function diffGit(options: GitDiffOptions): Promise<GitDiffResult> {
+  const { toplevel, realRoot, subpath, baseCommit, headCommit, signal } = await resolveGitContext(options);
   const scanOptions: ScanOptions = {
     patterns: options.patterns,
     framework: options.framework,
@@ -178,10 +216,32 @@ export async function diffGit(options: GitDiffOptions): Promise<GitDiffResult> {
     assertionHelpers: options.assertionHelpers,
     signal: options.signal,
   };
-  const before = await scanGitCommit(baseCommit, toplevel, subpath, scanOptions, signal);
+  const scanAt = (root: string) => scan({ ...scanOptions, root });
+  const before = await withGitCommit(baseCommit, toplevel, subpath, signal, scanAt);
   const after =
-    headCommit === null
-      ? await scan({ ...scanOptions, root: realRoot })
-      : await scanGitCommit(headCommit, toplevel, subpath, scanOptions, signal);
+    headCommit === null ? await scanAt(realRoot) : await withGitCommit(headCommit, toplevel, subpath, signal, scanAt);
   return { baseCommit, headCommit, diff: diffInventories(before, after) };
+}
+
+/**
+ * Compares multi-runner workspace scans between `baseRef` and either `headRef` or the current working tree, without
+ * modifying the repository or creating worktrees inside it.
+ */
+export async function diffWorkspaceGit(options: WorkspaceGitDiffOptions): Promise<WorkspaceGitDiffResult> {
+  const { toplevel, realRoot, subpath, baseCommit, headCommit, signal } = await resolveGitContext(options);
+  const scanOptions: WorkspaceScanOptions = {
+    patterns: options.patterns,
+    frameworks: options.frameworks,
+    ignore: options.ignore,
+    comments: options.comments,
+    expandCases: options.expandCases,
+    testPackages: options.testPackages,
+    assertionHelpers: options.assertionHelpers,
+    signal: options.signal,
+  };
+  const scanAt = (root: string) => scanWorkspace({ ...scanOptions, root });
+  const before = await withGitCommit(baseCommit, toplevel, subpath, signal, scanAt);
+  const after =
+    headCommit === null ? await scanAt(realRoot) : await withGitCommit(headCommit, toplevel, subpath, signal, scanAt);
+  return { baseCommit, headCommit, diff: diffWorkspace(before, after) };
 }

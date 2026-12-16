@@ -210,4 +210,32 @@ describe('Cypress config files', () => {
     expect(precedence.configs.map((config) => config.relativeFilePath)).toEqual(['cypress.config.mjs']);
     expect(placed(precedence)).toEqual([['cypress/e2e/mjs/ticket.cy.js', ['e2e']]]);
   });
+
+  it('reads config testTimeout from Cypress 16.6 (testing type overriding root) and ignores it before 16.6', async () => {
+    const root = project({
+      'package.json': JSON.stringify({ name: 'trading-web', devDependencies: { cypress: '16.6.0' } }),
+      'cypress.config.ts': [
+        "import { defineConfig } from 'cypress';",
+        'export default defineConfig({',
+        '  testTimeout: 45_000,',
+        '  e2e: { testTimeout: 60_000 },',
+        "  component: { devServer: { framework: 'react', bundler: 'vite' } },",
+        '});',
+        '',
+      ].join('\n'),
+      'cypress/e2e/orders/ticket.cy.ts': SPEC,
+      'src/components/OrderTicket.cy.tsx': SPEC,
+    });
+    const from166 = await scan({ root, framework: 'cypress' });
+    expect(from166.tests.map((test) => [test.relativeFilePath, test.timeout, test.timeoutSource])).toEqual([
+      ['cypress/e2e/orders/ticket.cy.ts', 60_000, 'config'],
+      ['src/components/OrderTicket.cy.tsx', 45_000, 'config'],
+    ]);
+
+    const before166 = await scan({ root, framework: 'cypress', frameworkVersion: '16.5.1' });
+    expect(before166.tests.map((test) => [test.relativeFilePath, test.timeout, test.timeoutSource])).toEqual([
+      ['cypress/e2e/orders/ticket.cy.ts', null, null],
+      ['src/components/OrderTicket.cy.tsx', null, null],
+    ]);
+  });
 });

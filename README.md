@@ -131,7 +131,7 @@ const todo = inventory.tests.filter((test) => test.isTodo).map((test) => test.fu
 const commands = runCommands(filterInventory(inventory, { related: ['src/orders/pricing.ts'] }));
 ```
 
-`scanWorkspace()` and `discoverRunners()` scan multi-runner workspaces in one call, `scanSource()` scans one file in memory without reading from disk, `diffInventories()` compares two saved scans, `diffGit()` compares git revisions directly, and `formatSarif()` / `formatDiffSarif()` produce SARIF 2.1.0 logs. JSON Schemas are exported as `test-inventory/schema/v1.json`, `test-inventory/schema/diff-v1.json` and `test-inventory/schema/workspace-v1.json`.
+`scanWorkspace()` and `discoverRunners()` scan multi-runner workspaces in one call, `scanSource()` scans one file in memory without reading from disk, `diffInventories()` and `diffWorkspace()` compare saved scans, `diffGit()` and `diffWorkspaceGit()` compare git revisions directly, and `formatSarif()` / `formatDiffSarif()` produce SARIF 2.1.0 logs. JSON Schemas are exported as `test-inventory/schema/v1.json`, `test-inventory/schema/diff-v1.json`, `test-inventory/schema/workspace-v1.json` and `test-inventory/schema/workspace-diff-v1.json`.
 
 **Requirements:** Node.js 22.12 or newer on Linux, macOS or Windows. Supports Playwright 1.31+, Vitest 1.0+, Jest 27.0+, Mocha 10.0+, Jasmine 3.0+, Cypress 10.0+, WebdriverIO 7.0+, node:test 22.0+ and Bun 1.2.23+.
 

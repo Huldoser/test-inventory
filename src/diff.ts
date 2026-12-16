@@ -1,9 +1,21 @@
-import { checkInventory } from './inventory-input.ts';
-import { OptionsError } from './options.ts';
-import type { ChangeKind, CloneGroup, Inventory, InventoryDiff, MatchMethod, TestChange, TestRecord } from './types.ts';
+import { checkInventory, checkWorkspaceInventory } from './inventory-input.ts';
+import { FRAMEWORKS, OptionsError } from './options.ts';
+import { summarize } from './summary.ts';
+import type {
+  ChangeKind,
+  CloneGroup,
+  Framework,
+  Inventory,
+  InventoryDiff,
+  MatchMethod,
+  TestChange,
+  TestRecord,
+  WorkspaceDiff,
+  WorkspaceInventory,
+} from './types.ts';
 import { toolVersion } from './version.ts';
 
-export type { ChangeKind, CloneGroup, InventoryDiff, MatchMethod, TestChange } from './types.ts';
+export type { ChangeKind, CloneGroup, InventoryDiff, MatchMethod, TestChange, WorkspaceDiff } from './types.ts';
 
 const KINDS: ChangeKind[] = [
   'added',
@@ -230,5 +242,71 @@ export function diffInventories(before: Inventory, after: Inventory): InventoryD
         ? ['At least one scan has errors; missing tests may appear as additions or removals. Check its diagnostics.']
         : []),
     ],
+  };
+}
+
+function emptyInventory(framework: Framework, version: string): Inventory {
+  return {
+    schemaVersion: 1,
+    tool: { name: 'test-inventory', version },
+    framework,
+    frameworkVersion: null,
+    summary: summarize(0, [], [], []),
+    configs: [],
+    files: [],
+    suites: [],
+    tests: [],
+    diagnostics: [],
+  };
+}
+
+/**
+ * Compares two multi-runner workspace scans without mutating them. Runners present in only one revision are diffed
+ * against an empty inventory for that runner so their tests appear as additions or removals.
+ */
+export function diffWorkspace(before: WorkspaceInventory, after: WorkspaceInventory): WorkspaceDiff {
+  before = checkWorkspaceInventory(before, 'before');
+  after = checkWorkspaceInventory(after, 'after');
+  const beforeByFramework = new Map(before.inventories.map((inv) => [inv.framework, inv]));
+  const afterByFramework = new Map(after.inventories.map((inv) => [inv.framework, inv]));
+  const present = new Set<Framework>([...beforeByFramework.keys(), ...afterByFramework.keys()]);
+  const frameworks = [
+    ...FRAMEWORKS.filter((framework) => present.has(framework)),
+    ...[...present].filter((framework) => !FRAMEWORKS.includes(framework)).sort(),
+  ];
+  const diffs = frameworks.map((framework) =>
+    diffInventories(
+      beforeByFramework.get(framework) ?? emptyInventory(framework, before.tool.version),
+      afterByFramework.get(framework) ?? emptyInventory(framework, after.tool.version),
+    ),
+  );
+  const summary = Object.fromEntries(
+    [...KINDS, 'changed', 'unchanged'].map((kind) => [kind, 0]),
+  ) as WorkspaceDiff['summary'];
+  for (const diff of diffs) {
+    for (const key of Object.keys(summary) as (keyof WorkspaceDiff['summary'])[]) {
+      summary[key] += diff.summary[key];
+    }
+  }
+  const hashesComparable = before.tool.version === after.tool.version && diffs.every((diff) => diff.hashesComparable);
+  const warnings = new Set<string>();
+  if (!hashesComparable) {
+    warnings.add(
+      'Tool versions differ: hash comparisons and rename matching are disabled. Scan both revisions with one test-inventory version.',
+    );
+  }
+  for (const diff of diffs) {
+    for (const warning of diff.warnings) warnings.add(warning);
+  }
+  return {
+    schemaVersion: 1,
+    tool: { name: 'test-inventory', version: toolVersion },
+    frameworks,
+    beforeToolVersion: before.tool.version,
+    afterToolVersion: after.tool.version,
+    hashesComparable,
+    summary,
+    diffs,
+    warnings: [...warnings],
   };
 }

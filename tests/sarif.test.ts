@@ -4,7 +4,15 @@ import path from 'node:path';
 import { Writable } from 'node:stream';
 import { afterEach, describe, expect, it } from 'vitest';
 import { run } from '../src/cli.ts';
-import { diffInventories, formatDiffSarif, formatSarif, scan, scanSource, type SarifLog } from '../src/index.ts';
+import {
+  diffInventories,
+  diffWorkspace,
+  formatDiffSarif,
+  formatSarif,
+  scan,
+  scanSource,
+  type SarifLog,
+} from '../src/index.ts';
 
 const tempDirs: string[] = [];
 
@@ -259,5 +267,21 @@ describe('formatDiffSarif', () => {
     const cliRes = await runCli(['diff', 'before.json', 'after.json', '--format', 'sarif', '--pretty'], root);
     expect(cliRes.code).toBe(0);
     expect(JSON.parse(cliRes.stdout) as SarifLog).toEqual(sarif);
+
+    const wsBefore = {
+      schemaVersion: 1 as const,
+      tool: before.tool,
+      frameworks: [before.framework],
+      summary: before.summary,
+      inventories: [before],
+    };
+    const wsAfter = {
+      schemaVersion: 1 as const,
+      tool: withReason.tool,
+      frameworks: [withReason.framework],
+      summary: withReason.summary,
+      inventories: [withReason],
+    };
+    expect(formatDiffSarif(diffWorkspace(wsBefore, wsAfter))).toEqual(sarif);
   });
 });
