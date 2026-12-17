@@ -55,17 +55,18 @@ Conditional states do not prove a test was skipped in a run, and expected-to-fai
 [key concepts](/guide/concepts) before treating these counts as execution results. If tools are missing or a path is
 refused, use the server's [troubleshooting steps](https://github.com/Huldoser/test-inventory-mcp#troubleshooting).
 
-| Tool                | Answers                                                                                                                                                      |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `test_summary`      | Counts by state, tag and annotation, for the whole suite or for each file, tag or project, with the configs and their projects.                              |
-| `discover_runners`  | All supported test runners detected under a directory from `package.json` manifests, scripts and runner configs.                                             |
-| `workspace_summary` | Combined reconciled counts across every detected runner in a multi-runner workspace, with per-runner breakdowns and multi-runner commands for `related`.     |
-| `find_tests`        | The tests that match states, tags, title text, changed files (`related`), projects, `.only` or a missing reason, with chosen keys.                           |
-| `get_tests`         | Every key of up to 20 tests by id, with the diagnostics about them; as many as fit in one answer, and the other ids in `remaining`.                          |
-| `scan_diagnostics`  | What the scan could not read, such as a file that failed to parse.                                                                                           |
-| `diff_inventories`  | Changes between two complete saved JSON scans: additions, removals, renames, moves, states, tags, assertions, code and dependencies, with matching evidence. |
-| `diff_git`          | Live diff comparing a git ref (commit, branch or tag) against the working tree (or another ref) without saving JSON inventories first.                       |
-| `get_run_commands`  | Runner commands for the test files a change (`related`) can affect, with their configs, projects, files and runner caveats.                                  |
+| Tool                 | Answers                                                                                                                                                      |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `test_summary`       | Counts by state, tag and annotation, for the whole suite or for each file, tag or project, with the configs and their projects.                              |
+| `discover_runners`   | All supported test runners detected under a directory from `package.json` manifests, scripts and runner configs.                                             |
+| `workspace_summary`  | Combined reconciled counts across every detected runner in a multi-runner workspace, with per-runner breakdowns and multi-runner commands for `related`.     |
+| `find_tests`         | The tests that match states, tags, title text, changed files (`related`), projects, `.only` or a missing reason, with chosen keys.                           |
+| `get_tests`          | Every key of up to 20 tests by id, with the diagnostics about them; as many as fit in one answer, and the other ids in `remaining`.                          |
+| `scan_diagnostics`   | What the scan could not read, such as a file that failed to parse.                                                                                           |
+| `diff_inventories`   | Changes between two complete saved JSON scans: additions, removals, renames, moves, states, tags, assertions, code and dependencies, with matching evidence. |
+| `diff_git`           | Live diff comparing a git ref (commit, branch or tag) against the working tree (or another ref) without saving JSON inventories first.                       |
+| `diff_workspace_git` | Live multi-runner workspace diff comparing every detected runner (or explicit `frameworks`) against a git ref (`baseRef`) and the working tree or `headRef`. |
+| `get_run_commands`   | Runner commands for the test files a change (`related`) can affect, with their configs, projects, files and runner caveats.                                  |
 
 The tests have the keys of the [output](/reference/output). Each scan-tool call reads the files again, so answers follow the
 agent's edits. `related` takes the files a change touches, as `git diff --name-only` writes them, and keeps the tests
