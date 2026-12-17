@@ -50,7 +50,7 @@ In a project with several runners, pass `--all` to scan every detected runner at
 
 ## Pull request comments (GitHub Action)
 
-[Test changes by test-inventory](https://github.com/marketplace/actions/test-changes-by-test-inventory) compares a pull request's base and head from source and comments when tests need a look before merging — including uncollected files, turned-off or removed tests, newly focused `.only` tests, and lost, vacuous, weakened or unawaited async assertions. It needs no project install, works on pull requests from forks, and never fails a check unless you opt in with `fail-on`.
+[Test changes by test-inventory](https://github.com/marketplace/actions/test-changes-by-test-inventory) compares a pull request's base and head from source and comments when tests need a look before merging — including uncollected files, turned-off or removed tests, newly focused `.only` tests, lost, vacuous, weakened or unawaited async assertions, and newly added fixed waits. It needs no project install, works on pull requests from forks, and never fails a check unless you opt in with `fail-on`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Huldoser/test-inventory-action/main/docs/comment-dark.png">
