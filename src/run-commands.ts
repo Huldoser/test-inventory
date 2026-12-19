@@ -41,7 +41,7 @@ function launcherFor(packageManager: PackageManager): string[] {
 
 /** Escapes characters Playwright treats as regular-expression syntax in positional test file filters. */
 function escapePlaywrightRegex(file: string): string {
-  return file.replace(/[[\]()+?*^\${}|]/g, '\\$&');
+  return file.replace(/[\\[\]()+?*^${}|]/g, '\\$&');
 }
 
 /** An argument as a POSIX shell reads it back: quoted when it holds anything but plain path characters. */
