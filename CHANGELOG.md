@@ -1,5 +1,16 @@
 # test-inventory
 
+## 0.19.0
+
+### Minor Changes
+
+- [#195](https://github.com/Huldoser/test-inventory/pull/195) [`729e673`](https://github.com/Huldoser/test-inventory/commit/729e67375e94eaafb427534284d6e2b48b93ff72) - Add `test-inventory audit` (`auditWorkspace()`, `buildAuditReport()`, `formatAuditText()`), `test-inventory init-hooks` (`initHooks()`, `DEFAULT_HOOK_FAIL_ON`), `--fail-on` exit-code-1 gates across `audit` and `diff` (`evaluateAuditFailOn()`, `evaluateDiffFailOn()`), and `guardrails` diffing across `diffInventories()`, `diffWorkspace()`, `diffGit()`, `diffWorkspaceGit()`, `formatDiffMarkdown()` and `formatDiffSarif()`:
+
+  - Detect newly excluded or uncollected test files on disk, weakened or removed test scripts (`--passWithNoTests`, `|| true`, no-op replacements), lowered or removed coverage thresholds, disabled `forbidOnly`, and softened CI workflow steps (`continue-on-error: true`, `if: false`).
+  - Harden `diffGit()` and `diffWorkspaceGit()` for monorepo sub-packages by materializing from the git repository top level, streaming `git cat-file --batch`, linking `node_modules` for symmetric `tsconfig` `"extends"` resolution, skipping non-snapshot binary assets, and excluding untracked `.gitignore`d files from working-tree comparisons.
+  - Improve multi-runner monorepo accuracy and scale: discover sub-package Jest configs and `node --test` scripts when the root manifest has no Jest configuration, deduplicate tied multi-runner file ownership in `reconcileWorkspace()`, share a bounded LRU `moduleResolver` cache across workspace runners, parse extended `tsconfig` chains via JSONC for `vitest/globals`, forward `testPackages` to Cypress, Jasmine and WebdriverIO-Jasmine adapters, support route characters and non-`.git` dot-directories in `import.meta.glob`, track `jest.mock` / `jest.doMock` / `jest.requireActual` and Bun `mock.module` dependencies, and exclude plain string literal test titles from `dependencyHash` so pure title renames do not report `dependenciesChanged`.
+  - Strengthen assertion and command analysis: recognize destructured `{ expect }` fixture parameters, trace assertions inside called project helpers, ignore uncalled inner function declarations, classify bare discarded `expect(x)` calls, Chai BDD property assertions (`.to.be.true`, `.to.exist`, `.to.be.ok`) and weak Cypress `.should('exist')` / `.and('be.ok')` chainers, detect unawaited concise-arrow `.forEach((x) => expect(x)...)` assertions, flag `>=50%` drops in specific assertions and newly unawaited assertions as `assertionsWeakened`, preserve hash comparability across `0.18+` versions, escape Playwright regex metacharacters in `runCommands()`, and add `--pattern`, `--strict-related` (`InventoryFilter.strictRelated`) and `--package-manager` (`RunCommandsOptions.packageManager`).
+
 ## 0.18.0
 
 ### Minor Changes
