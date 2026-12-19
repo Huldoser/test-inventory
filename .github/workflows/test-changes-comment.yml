@@ -17,10 +17,12 @@ concurrency:
 
 jobs:
   comment:
-    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: Huldoser/test-inventory-action@28d33fed59348274f9565bd2288ee42f94f21467 # v0.8.0
+      - uses: Huldoser/test-inventory-action@5f636eb75ca5f5c9bd67658faeb689211c632031 # v0.9.0
         with:
           mode: comment
