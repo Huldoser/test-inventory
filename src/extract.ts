@@ -1,4 +1,9 @@
-import { bodyAssertion, classifyAssertionCall, isAsyncAssertionCall } from './assertion-call.ts';
+import {
+  bodyAssertion,
+  classifyAssertionCall,
+  classifyChaiPropertyAssertion,
+  isAsyncAssertionCall,
+} from './assertion-call.ts';
 import {
   classifyFixedWaitCall,
   findPromiseSleepWaits,
@@ -271,6 +276,8 @@ interface Context {
   handlesRegistrationError?: boolean;
   /** Direct declarations are inventoried under guards even where an import cannot execute. */
   skipImports?: boolean;
+  /** Set while traversing an uncalled inner FunctionDeclaration inside a test body so its assertions aren't counted. */
+  inUncalledFunction?: boolean;
   scope: Scope;
   test: PendingTest | null;
   /** The scope a hook body applies to, while in a hook. */
@@ -872,20 +879,22 @@ class Walker {
       this.collectImport(node, context);
     switch (node.type) {
       case 'ExpressionStatement': {
-        if (context.test && !context.quiet) {
-          for (const call of discardedCalls(node.expression)) {
-            if (
-              isAsyncAssertionCall(
-                call,
-                this.options.framework,
-                this.frame.values,
-                this.scopes,
-                this.options.testPackages,
-              )
-            ) {
-              context.test.unawaitedAssertionCount += 1;
-            }
-          }
+        if (context.test && !context.quiet && !context.inUncalledFunction) {
+          this.countDiscardedAsyncAssertions(node.expression, context.test);
+        }
+        break;
+      }
+      case 'MemberExpression': {
+        if (context.test && !context.quiet && !context.inUncalledFunction) {
+          const classified = classifyChaiPropertyAssertion(
+            node,
+            this.parents.at(-2),
+            this.frame.values,
+            this.scopes,
+            this.options.testPackages,
+          );
+          context.test.weakAssertionCount += classified.weak;
+          context.test.vacuousAssertionCount += classified.vacuous;
         }
         break;
       }
@@ -928,7 +937,10 @@ class Walker {
         return;
       }
       case 'CallExpression': {
-        if (context.test && !context.quiet) this.expectCall(node, context.test);
+        if (context.test && !context.quiet && !context.inUncalledFunction) {
+          this.expectCall(node, context.test);
+          this.inspectForEachCallback(node, context.test);
+        }
         const callee = unwrap(node.callee);
         const method = callee.type === 'MemberExpression' ? this.assignedMethod(callee) : undefined;
         const helper = this.helperCall(node, context, method);
@@ -1127,6 +1139,8 @@ class Walker {
         this.visitChildren(node, {
           ...context,
           isInFunction: true,
+          inUncalledFunction:
+            Boolean(context.inUncalledFunction) || (context.test !== null && node.type === 'FunctionDeclaration'),
           helper: helper ?? context.helper,
           registration: undefined,
           guards: helper ? [] : context.guards,
@@ -2400,6 +2414,19 @@ class Walker {
     }
   }
 
+  private countDiscardedAsyncAssertions(
+    expression: Expression,
+    test: PendingTest,
+    frame: Frame = this.frame,
+    scopes: readonly Node[] = this.scopes,
+  ): void {
+    for (const call of discardedCalls(expression)) {
+      if (isAsyncAssertionCall(call, this.options.framework, frame.values, scopes, this.options.testPackages)) {
+        test.unawaitedAssertionCount += 1;
+      }
+    }
+  }
+
   /**
    * Counts `expect()`, `expect.soft()`, `expect.poll()` and `expect.element()`, and reads `expect.assertions(n)` and
    * `expect.hasAssertions()`.
@@ -2411,6 +2438,7 @@ class Walker {
       this.scopes,
       this.options.testPackages,
       this.options.assertionHelpers,
+      this.parents[this.parents.length - 2],
     );
     test.assertionCount += classified.count;
     test.weakAssertionCount += classified.weak;
@@ -2733,6 +2761,7 @@ class Walker {
         this.visitCallback(body, {
           ...context,
           test,
+          inUncalledFunction: false,
           registration: undefined,
           hookScope: null,
           hookName: null,
@@ -2742,7 +2771,79 @@ class Walker {
           helper: null,
         });
       });
+      if (test.assertionCount === 0) {
+        this.countHelperAssertions(body, test);
+      }
     });
+  }
+
+  /**
+   * When a test delegates assertions to resolved project helper functions (same file or local imports) rather than
+   * writing direct `expect()` calls in its own body, follows those helpers with cycle and call-budget bounds so helper
+   * refactorings retain their assertion counts and `hasAssertionCall`.
+   */
+  private countHelperAssertions(body: FunctionNode, test: PendingTest): void {
+    const visited = new Set<Node>();
+    let calls = 0;
+    const inspectFunction = ({ fn, frame }: Callee, countAssertions: boolean): void => {
+      if (visited.has(fn) || visited.size > MAX_DEPTH || calls >= MAX_CALLS) return;
+      visited.add(fn);
+      if (countAssertions) calls++;
+      const scopes: Node[] = [...(countAssertions ? this.scopeChain(fn, frame) : this.scopes), fn];
+      const walk = (node: Node, parent: Node | null): void => {
+        if (node.type === 'FunctionDeclaration') return;
+        const pushed = isScopeNode(node);
+        if (pushed) scopes.push(node);
+        if (countAssertions) {
+          if (node.type === 'ExpressionStatement') {
+            this.countDiscardedAsyncAssertions(node.expression, test, frame, scopes);
+          } else if (node.type === 'MemberExpression') {
+            const chai = classifyChaiPropertyAssertion(node, parent, frame.values, scopes, this.options.testPackages);
+            test.weakAssertionCount += chai.weak;
+            test.vacuousAssertionCount += chai.vacuous;
+          } else if (node.type === 'CallExpression') {
+            const classified = classifyAssertionCall(
+              node,
+              frame.values,
+              scopes,
+              this.options.testPackages,
+              this.options.assertionHelpers,
+              parent,
+            );
+            test.assertionCount += classified.count;
+            test.weakAssertionCount += classified.weak;
+            test.vacuousAssertionCount += classified.vacuous;
+            this.inspectForEachCallback(node, test, frame, scopes);
+          }
+        }
+        if (node.type === 'CallExpression') {
+          const target = this.waitHelper(unwrap(node.callee), frame, scopes);
+          if (target) inspectFunction(target, true);
+        }
+        for (const child of childNodes(node)) walk(child, node);
+        if (pushed) scopes.pop();
+      };
+      walk(fn.body as Node, fn);
+    };
+    inspectFunction({ fn: body, frame: this.frame }, false);
+    if (test.assertionCount > 0) test.hasAssertionCall = true;
+  }
+
+  /** Counts unawaited async assertions inside concise-body `.forEach((item) => expect(...))` callbacks. */
+  private inspectForEachCallback(
+    call: CallExpression,
+    test: PendingTest,
+    frame: Frame = this.frame,
+    scopes: readonly Node[] = this.scopes,
+  ): void {
+    const callee = unwrap(call.callee);
+    if (callee.type !== 'MemberExpression' || propertyName(callee) !== 'forEach') return;
+    const first = call.arguments.at(0);
+    if (!first || first.type === 'SpreadElement') return;
+    const callback = unwrap(first);
+    if (callback.type === 'ArrowFunctionExpression' && callback.body.type !== 'BlockStatement') {
+      this.countDiscardedAsyncAssertions(callback.body, test, frame, scopes);
+    }
   }
 
   /** A project function called from a Playwright test, hook or helper, including namespace imports. */

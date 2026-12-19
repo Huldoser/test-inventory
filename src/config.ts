@@ -1282,6 +1282,14 @@ export class Configs {
   }
 
   /**
+   * Whether `config` is a root `package.json` without a `jest` key, used only when no explicit Jest config exists in a
+   * sub-package above a file.
+   */
+  isUnconfiguredJestRoot(config: ConfigFile): boolean {
+    return config.file === path.join(this.root, 'package.json') && manifestKey(config.file) === undefined;
+  }
+
+  /**
    * The config Jest finds for a folder its `projects` names: from the folder up to the root, the first `jest.config`
    * file or `package.json`, which Jest reads there also without a `jest` key.
    */

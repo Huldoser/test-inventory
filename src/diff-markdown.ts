@@ -1,4 +1,4 @@
-import type { InventoryDiff, TestChange, WorkspaceDiff } from './diff.ts';
+import type { GuardrailChange, InventoryDiff, TestChange, WorkspaceDiff } from './diff.ts';
 
 /** Escapes project text so titles cannot become markup, links or extra table rows. */
 function cell(value: string): string {
@@ -29,6 +29,16 @@ function tableLines(changes: readonly TestChange[]): string[] {
   return lines;
 }
 
+function guardrailLines(guardrails: readonly GuardrailChange[]): string[] {
+  if (guardrails.length === 0) return [];
+  const lines = ['', '## Guardrails', '', '| Kind | Location | Detail |', '| --- | --- | --- |'];
+  for (const item of guardrails) {
+    const loc = item.lineStart !== null ? `${item.relativeFilePath}:${item.lineStart}` : item.relativeFilePath;
+    lines.push(`| ${cell(item.kind)} | ${cell(loc)} | ${cell(item.message)} |`);
+  }
+  return lines;
+}
+
 /** A report ready to save as Markdown or use as the body of a pull request comment. */
 export function formatDiffMarkdown(diff: InventoryDiff | WorkspaceDiff): string {
   if ('diffs' in diff) {
@@ -36,6 +46,7 @@ export function formatDiffMarkdown(diff: InventoryDiff | WorkspaceDiff): string 
     const lines = [
       `Test inventory diff (${runners}): ${diff.summary.added} added, ${diff.summary.removed} removed, ${diff.summary.changed} changed, ${diff.summary.unchanged} unchanged.`,
       ...diff.warnings.map((warning) => `\n${cell(warning)}`),
+      ...guardrailLines(diff.guardrails),
     ];
     for (const entry of diff.diffs) {
       if (entry.changes.length === 0) continue;
@@ -52,6 +63,7 @@ export function formatDiffMarkdown(diff: InventoryDiff | WorkspaceDiff): string 
   const lines = [
     `Test inventory diff: ${diff.summary.added} added, ${diff.summary.removed} removed, ${diff.summary.changed} changed, ${diff.summary.unchanged} unchanged.`,
     ...diff.warnings.map((warning) => `\n${cell(warning)}`),
+    ...guardrailLines(diff.guardrails),
     ...tableLines(diff.changes),
   ];
   return `${lines.join('\n')}\n`;

@@ -7,9 +7,12 @@ description: The test-inventory command, its options and exit codes, and how it 
 This page describes scan options, followed by file and version detection. For an unexpected result, use
 [troubleshooting](/guide/troubleshooting).
 
-To compare saved scans or git revisions, use `test-inventory diff old.json new.json` (for either single-runner or
-`--all` workspace JSON scans) or `test-inventory diff --git <baseRef> [headRef] [--all]`. It takes `--format json`
-(default), `--format markdown` or `--format sarif`, `--pretty` for JSON/SARIF, and `--output` (`-o`). See
+To audit every detected runner and uncollected test file on disk in a human-readable scorecard, run `test-inventory audit`
+(with optional `--fail-on <rules>` to exit with code `1` on findings). To install fail-closed local hooks for Claude Code,
+Cursor, Gemini CLI and/or Git `pre-commit`, run `test-inventory init-hooks`. To compare saved scans or git revisions, use
+`test-inventory diff old.json new.json` (for either single-runner or `--all` workspace JSON scans) or
+`test-inventory diff --git <baseRef> [headRef] [--all] [--fail-on <rules>]`. It takes `--format json` (default),
+`--format markdown` or `--format sarif`, `--pretty` for JSON/SARIF, and `--output` (`-o`). See
 [Compare inventories](/guide/diff).
 
 ```sh
@@ -39,6 +42,7 @@ See the configuration limits of [Playwright](/frameworks/playwright#configuratio
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--framework <name>`          | `playwright`, `vitest`, `jest`, `mocha`, `jasmine`, `cypress`, `webdriverio`, `node` or `bun`. One run reads one framework. Default: the one the project uses; see [framework](#framework).                                                   |
 | `--all`                       | Discover every test runner under `--root`, scan each, and write a combined workspace inventory (or combined `--format commands`, `jsonl`, or `sarif` output). Cannot be combined with `--framework` or `--framework-version`.                 |
+| `--pattern <glob>`            | Select matching test files explicitly instead of reading runner configs (equivalent to positional globs). Can be given more than once.                                                                                                        |
 | `--root <dir>`                | The project root. Paths in the output are relative to it. Default: the current folder.                                                                                                                                                        |
 | `--ignore <glob>`             | Leave out matching files. Can be given more than once.                                                                                                                                                                                        |
 | `--framework-version <x.y.z>` | Apply the rules of this version instead of the one read from the project.                                                                                                                                                                     |
@@ -53,6 +57,8 @@ See the configuration limits of [Playwright](/frameworks/playwright#configuratio
 | `--without-reason`            | Keep non-active tests without a reason, including expected failures and conditional states, but excluding `notLoaded`.                                                                                                                        |
 | `--unconditional`             | Keep tests whose effective state has no condition. Use `--state skip --without-reason --unconditional` to find tests always skipped without a reason, including skips inherited from a suite.                                                 |
 | `--related <file>`            | Keep tests a change to this file can affect; see [Tests a change can affect](#tests-a-change-can-affect). Can be given more than once; `-` reads files from standard input, one per line.                                                     |
+| `--strict-related`            | With `--related`, keep only tests whose resolved `dependencies` or `dependencyGlobs` match `related`, omitting fallback matches with `hasUnfollowedDependencies: true`.                                                                       |
+| `--package-manager <name>`    | Runner launcher for `--format commands`: `npm` (`npx`), `pnpm` (`pnpm exec`), `yarn` (`yarn`), `bun` (`bunx`) or `auto` (detected from lockfiles). Default: `npm`.                                                                            |
 | `--fields <keys>`             | Write only these keys of each test, separated by commas. `id` is always kept.                                                                                                                                                                 |
 | `--format <format>`           | `json`, `jsonl` for one record per line, `commands` for the command lines that run the tests kept, or `sarif` for SARIF 2.1.0 findings; see [Commands that run the tests](#commands-that-run-the-tests) and [SARIF](#sarif). Default: `json`. |
 | `-o, --output <file>`         | Write the output to a file instead of standard output. The file is replaced only once it is complete.                                                                                                                                         |
@@ -166,21 +172,35 @@ indented output.
 
 | Code | When                                                                              |
 | ---- | --------------------------------------------------------------------------------- |
-| 0    | The scan finished. Diagnostics are part of the output, not failures.              |
-| 1    | Reserved for a future release.                                                    |
+| 0    | The command finished without triggered `--fail-on` gates.                         |
+| 1    | At least one `--fail-on` category matched findings in `audit` or `diff`.          |
 | 2    | The arguments were invalid, the output could not be written, or the scan crashed. |
 
-These are the exit codes ESLint uses. A reader that stops early, as `| head` does, is not an error: the output ends
-there and the code is 0. Globs that match no files are not an error either: the output is an empty inventory with a
-`no-files-matched` warning, and one line on standard error says so.
+These are the exit codes ESLint uses. A reader that stops early, as `| head` does, is not an error. Globs that match no
+files are not an error either: the output is an empty inventory with a `no-files-matched` warning, and one line on
+standard error says so.
 
-There are no options to fail a build on skipped tests or on diagnostics. The output is data; a check that needs a
-rule can read it, for example with Node.js:
+`test-inventory audit` and `test-inventory diff` accept `--fail-on <categories>` (for example
+`--fail-on focused,uncollected,unawaited,vacuous` or `--fail-on any`) to exit with code `1` when matching findings are
+present. On raw JSON scans (`test-inventory`), diagnostics remain part of the output data with exit code `0`, or can be
+checked programmatically:
 
 ```sh
 npx test-inventory "tests/**/*.spec.ts" --framework playwright --output inventory.json
 node -e "if (require('./inventory.json').summary.onlyCount > 0) process.exit(1)"
 ```
+
+## Audit and local hooks
+
+`test-inventory audit` discovers every supported test runner under `--root`, checks candidate test files on disk against
+collected files, and prints a concise terminal scorecard (`--format text`, or `--format json` / `--format sarif`) covering
+uncollected test files, `.only` focus, unawaited async assertions, vacuous assertions, empty or assertionless active
+tests, disabled tests without reasons, fixed sleeps and scanner errors.
+
+`test-inventory init-hooks` configures idempotent, fail-closed local hooks for Claude Code (`.claude/settings.json`),
+Cursor (`.cursor/hooks.json`), Gemini CLI (`.gemini/settings.json`) and/or Git `pre-commit` (`.husky/pre-commit` or
+`.git/hooks/pre-commit`). Pass `--target claude|cursor|gemini|git|all` (auto-detected by default), `--fail-on <rules>`
+and `--dry-run`.
 
 ## Framework
 

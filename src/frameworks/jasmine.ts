@@ -87,8 +87,13 @@ export class JasmineAdapter extends SuiteAdapter {
   /** Whether a number after a spec's timeout is a retry count, as WebdriverIO reads it. */
   protected readonly trailingRetries: boolean = false;
 
-  constructor(parsed: ParsedFile, file: FileContext, readModule: ModuleReader | null) {
-    super(parsed, file, readModule, JASMINE, []);
+  constructor(
+    parsed: ParsedFile,
+    file: FileContext,
+    readModule: ModuleReader | null,
+    testPackages?: ReadonlySet<string>,
+  ) {
+    super(parsed, file, readModule, JASMINE, [], testPackages);
   }
 
   classify(call: CallExpression, context: CallContext): ApiCall | null {

@@ -423,14 +423,21 @@ function mapped(specifier: string, alias: ImportMap['aliases'][number]): string[
   );
 }
 
+/** Carries a shared `moduleResolver` across runners during a single `scanWorkspace()` invocation. */
+export const sharedModuleResolvers = new WeakMap<object, ReturnType<typeof moduleResolver>>();
+
 /**
  * Returns a reader for the modules a test file imports. It follows the import map of the config the file runs with,
  * relative paths, tsconfig `paths` and `baseUrl` from the tsconfig nearest the importing file, package.json `imports`
  * (`#name`), and workspace packages to their source. Each module it reads carries a reader for the
  * modules that module imports in turn, with the same import map.
  */
-export function moduleResolver(root: string): (fromFile: string, map?: ImportMap | null) => ModuleReader {
-  // Many test files import the same fixtures file and share a tsconfig; each is read once per import map.
+export function moduleResolver(
+  root: string,
+  maxCachedModules = 512,
+): (fromFile: string, map?: ImportMap | null) => ModuleReader {
+  // Many test files import the same fixtures file and share a tsconfig; each is read once per import map, bounded by
+  // LRU eviction so WeakMap-attached syntax trees can be collected during large monorepo scans.
   const modules = new Map<ImportMap | null, Map<string, ModuleSource | null>>();
   const tsconfigs = new Map<string, string | null>();
   const pathOptions = new Map<string, PathOptions>();
@@ -524,18 +531,23 @@ export function moduleResolver(root: string): (fromFile: string, map?: ImportMap
         known = new Map<string, ModuleSource | null>();
         modules.set(map, known);
       }
-      if (!known.has(found)) {
-        const content = readContent(found);
-        known.set(
-          found,
-          content && {
-            ...content,
-            relativeFilePath: path.relative(root, found).replaceAll('\\', '/'),
-            readModule: reader(found, map),
-          },
-        );
+      if (known.has(found)) {
+        const cached = known.get(found) ?? null;
+        known.delete(found);
+        known.set(found, cached);
+        return cached ?? { reason: 'could not be read' };
       }
-      return known.get(found) ?? { reason: 'could not be read' };
+      const content = readContent(found);
+      const loaded = content && {
+        ...content,
+        relativeFilePath: path.relative(root, found).replaceAll('\\', '/'),
+        readModule: reader(found, map),
+      };
+      known.set(found, loaded);
+      if (known.size > maxCachedModules) {
+        known.delete(known.keys().next().value as string);
+      }
+      return loaded ?? { reason: 'could not be read' };
     };
   return reader;
 }

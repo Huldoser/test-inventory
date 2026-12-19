@@ -309,7 +309,7 @@
     {
       "id": "dea5755edf440d6e",
       "bodyHash": "6252cb86f167c584",
-      "dependencyHash": "6b96ce7a284e14f6",
+      "dependencyHash": "4cd76a2321521e19",
       "dependencies": [
         "tests/vitest-rejected.test.ts"
       ],
@@ -405,7 +405,7 @@
     {
       "id": "172e2c49ca8c3ed4",
       "bodyHash": "6252cb86f167c584",
-      "dependencyHash": "83c56653dd2ebe7c",
+      "dependencyHash": "98f0651755bd8cb8",
       "dependencies": [
         "tests/vitest-rejected.test.ts"
       ],
@@ -501,7 +501,7 @@
     {
       "id": "ab260d07928421a8",
       "bodyHash": "6252cb86f167c584",
-      "dependencyHash": "819933d9c01504c4",
+      "dependencyHash": "ca4334e413bb881c",
       "dependencies": [
         "tests/vitest-rejected.test.ts"
       ],
@@ -597,7 +597,7 @@
     {
       "id": "6e33c04b9497a7d4",
       "bodyHash": "6252cb86f167c584",
-      "dependencyHash": "9d99f53164b44639",
+      "dependencyHash": "507d4e3b90cc5093",
       "dependencies": [
         "tests/vitest-rejected.test.ts"
       ],
@@ -693,7 +693,7 @@
     {
       "id": "5224378a87d61aea",
       "bodyHash": "6252cb86f167c584",
-      "dependencyHash": "8b4a9cd1542556f3",
+      "dependencyHash": "7f8d37d04f67a01d",
       "dependencies": [
         "tests/vitest-rejected.test.ts"
       ],

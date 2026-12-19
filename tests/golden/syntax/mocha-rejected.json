@@ -105,7 +105,7 @@
     {
       "id": "92375e6f82e8b719",
       "bodyHash": "6252cb86f167c584",
-      "dependencyHash": "ae26b3b7864ea138",
+      "dependencyHash": "4513d185f2f70788",
       "dependencies": [
         "tests/mocha-rejected.test.ts"
       ],
@@ -201,7 +201,7 @@
     {
       "id": "4aa2f639c82bebab",
       "bodyHash": "6252cb86f167c584",
-      "dependencyHash": "2643fcfc5c3d212e",
+      "dependencyHash": "b49c68e25cbba7d9",
       "dependencies": [
         "tests/mocha-rejected.test.ts"
       ],

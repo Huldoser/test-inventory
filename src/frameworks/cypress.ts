@@ -25,8 +25,13 @@ export class CypressAdapter extends MochaAdapter {
   protected override readonly readsContextSettings = false;
   protected override readonly refusedEffect = 'Cypress fails the spec and runs none of its tests';
 
-  constructor(parsed: ParsedFile, file: FileContext, readModule: ModuleReader | null) {
-    super(parsed, file, readModule, 'bdd', { ...dialect('bdd'), name: 'Cypress', source: 'cypress' });
+  constructor(
+    parsed: ParsedFile,
+    file: FileContext,
+    readModule: ModuleReader | null,
+    testPackages?: ReadonlySet<string>,
+  ) {
+    super(parsed, file, readModule, 'bdd', { ...dialect('bdd'), name: 'Cypress', source: 'cypress' }, testPackages);
   }
 
   protected override splitArguments(args: CallExpression['arguments']): {

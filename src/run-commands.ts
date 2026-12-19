@@ -1,4 +1,14 @@
+import { checkObject, OptionsError } from './options.ts';
 import type { Framework, Inventory, WorkspaceInventory } from './types.ts';
+
+/** Package manager whose runner launcher (`npx`, `pnpm exec`, `yarn` or `bunx`) `runCommands()` formats. */
+export type PackageManager = 'npm' | 'pnpm' | 'yarn' | 'bun';
+
+/** Options for formatting runner commands. */
+export interface RunCommandsOptions {
+  /** Package manager launcher for installed runner binaries (default: `'npm'`, using `npx`). */
+  packageManager?: PackageManager;
+}
 
 /** A command line that runs some test files of an inventory with their runner, config and projects. */
 export interface RunCommand {
@@ -14,6 +24,26 @@ export interface RunCommand {
   caveat: string | null;
 }
 
+const PACKAGE_MANAGERS: readonly PackageManager[] = ['npm', 'pnpm', 'yarn', 'bun'];
+
+function launcherFor(packageManager: PackageManager): string[] {
+  switch (packageManager) {
+    case 'pnpm':
+      return ['pnpm', 'exec'];
+    case 'yarn':
+      return ['yarn'];
+    case 'bun':
+      return ['bunx'];
+    case 'npm':
+      return ['npx'];
+  }
+}
+
+/** Escapes characters Playwright treats as regular-expression syntax in positional test file filters. */
+function escapePlaywrightRegex(file: string): string {
+  return file.replace(/[[\]()+?*^\${}|]/g, '\\$&');
+}
+
 /** An argument as a POSIX shell reads it back: quoted when it holds anything but plain path characters. */
 function quote(argument: string): string {
   return /^[\w./@:+=,-]+$/.test(argument) ? argument : `'${argument.replaceAll("'", "'\\''")}'`;
@@ -25,13 +55,15 @@ function commandFor(
   config: string | null,
   projects: string[],
   files: string[],
+  packageManager: PackageManager,
 ): { args: string[]; caveat: string | null } {
+  const launcher = launcherFor(packageManager);
   const withConfig = (flag: string) => (config === null ? [] : [flag, config]);
   switch (framework) {
     case 'vitest':
       return {
         args: [
-          'npx',
+          ...launcher,
           'vitest',
           'run',
           ...files,
@@ -43,29 +75,47 @@ function commandFor(
     case 'jest': {
       const selected = projects.length > 0 ? ['--selectProjects', ...projects] : [];
       return {
-        args: ['npx', 'jest', ...withConfig('--config'), ...selected, '--runTestsByPath', ...files],
+        args: [...launcher, 'jest', ...withConfig('--config'), ...selected, '--runTestsByPath', ...files],
         caveat: null,
       };
     }
     case 'playwright': {
-      // `--project` takes every name after it, so the files come first.
+      // `--project` takes every name after it, so the files come first; Playwright treats positional filters as regexes.
       const selected = projects.length > 0 ? ['--project', ...projects] : [];
-      return { args: ['npx', 'playwright', 'test', ...files, ...withConfig('--config'), ...selected], caveat: null };
+      return {
+        args: [
+          ...launcher,
+          'playwright',
+          'test',
+          ...files.map(escapePlaywrightRegex),
+          ...withConfig('--config'),
+          ...selected,
+        ],
+        caveat: null,
+      };
     }
     case 'mocha':
       return {
-        args: ['npx', 'mocha', ...withConfig(config?.endsWith('package.json') ? '--package' : '--config'), ...files],
+        args: [
+          ...launcher,
+          'mocha',
+          ...withConfig(config?.endsWith('package.json') ? '--package' : '--config'),
+          ...files,
+        ],
         caveat:
           config === null
             ? null
             : 'Mocha adds the files to the spec of the config, so every spec the config lists runs too.',
       };
     case 'jasmine':
-      return { args: ['npx', 'jasmine', ...(config === null ? [] : [`--config=${config}`]), ...files], caveat: null };
+      return {
+        args: [...launcher, 'jasmine', ...(config === null ? [] : [`--config=${config}`]), ...files],
+        caveat: null,
+      };
     case 'cypress':
       return {
         args: [
-          'npx',
+          ...launcher,
           'cypress',
           'run',
           ...withConfig('--config-file'),
@@ -78,7 +128,7 @@ function commandFor(
     case 'webdriverio':
       return {
         args: [
-          'npx',
+          ...launcher,
           'wdio',
           'run',
           ...(config === null ? [] : [config]),
@@ -86,7 +136,7 @@ function commandFor(
         ],
         caveat:
           config === null
-            ? "No WebdriverIO config was found, and 'wdio run' needs one, as in 'npx wdio run wdio.conf.ts'."
+            ? `No WebdriverIO config was found, and 'wdio run' needs one, as in '${[...launcher, 'wdio', 'run', 'wdio.conf.ts'].join(' ')}'.`
             : null,
       };
     case 'node':
@@ -98,14 +148,30 @@ function commandFor(
   }
 }
 
+function checkPackageManager(options: RunCommandsOptions | undefined): PackageManager {
+  if (options === undefined) return 'npm';
+  const checked = checkObject(options, 'options');
+  if (checked.packageManager === undefined) return 'npm';
+  if (
+    typeof checked.packageManager === 'string' &&
+    PACKAGE_MANAGERS.includes(checked.packageManager as PackageManager)
+  ) {
+    return checked.packageManager as PackageManager;
+  }
+  throw new OptionsError(
+    `options.packageManager must be ${PACKAGE_MANAGERS.map((item) => `"${item}"`).join(', ')}; got ${JSON.stringify(checked.packageManager)}.`,
+  );
+}
+
 /**
  * The commands that run the tests an inventory (or multi-runner workspace inventory) keeps, as after
  * `filterInventory()` with `related`: one for each config, and for Cypress one for each testing type, with the projects
  * that run the tests, sorted by config. A test whose projects are unknown runs in every project of its config.
  */
-export function runCommands(inventory: Inventory | WorkspaceInventory): RunCommand[] {
+export function runCommands(inventory: Inventory | WorkspaceInventory, options?: RunCommandsOptions): RunCommand[] {
+  const packageManager = checkPackageManager(options);
   if ('inventories' in inventory) {
-    return inventory.inventories.flatMap((item) => runCommands(item));
+    return inventory.inventories.flatMap((item) => runCommands(item, { packageManager }));
   }
   const configs = new Map(inventory.files.map((file) => [file.relativeFilePath, file.config]));
   const groups = new Map<string, { config: string | null; files: Set<string>; projects: Set<string>; all: boolean }>();
@@ -126,7 +192,7 @@ export function runCommands(inventory: Inventory | WorkspaceInventory): RunComma
     .map(([, group]) => {
       const projects = group.all ? [] : [...group.projects].sort();
       const files = [...group.files].sort();
-      const { args, caveat } = commandFor(inventory.framework, group.config, projects, files);
+      const { args, caveat } = commandFor(inventory.framework, group.config, projects, files, packageManager);
       return { config: group.config, projects, files, command: args.map(quote).join(' '), caveat };
     });
 }

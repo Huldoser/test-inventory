@@ -138,6 +138,13 @@ const DIFF_RULES: SarifRule[] = [
     shortDescription: { text: 'Added active test callback has no recognized runtime assertions.' },
     defaultConfiguration: { level: 'note' },
   },
+  {
+    id: 'test-inventory/diff-guardrail-weakened',
+    shortDescription: {
+      text: 'Test file was excluded from collection, or a runner config, test script or CI workflow guardrail was weakened.',
+    },
+    defaultConfiguration: { level: 'warning' },
+  },
 ];
 
 function testLocation(test: TestRecord): SarifLocation {
@@ -448,9 +455,22 @@ function diffResultsFor(change: TestChange, hashesComparable: boolean): SarifRes
 
 /** Formats test regressions from an inventory or workspace diff as a SARIF 2.1.0 log. */
 export function formatDiffSarif(diff: InventoryDiff | WorkspaceDiff): SarifLog {
-  const results =
+  const testResults =
     'diffs' in diff
       ? diff.diffs.flatMap((entry) => entry.changes.flatMap((change) => diffResultsFor(change, entry.hashesComparable)))
       : diff.changes.flatMap((change) => diffResultsFor(change, diff.hashesComparable));
-  return sarifLog(diff.tool.version, DIFF_RULES, results);
+  const guardrailResults: SarifResult[] = diff.guardrails.map((item) => ({
+    ruleId: 'test-inventory/diff-guardrail-weakened',
+    level: 'warning',
+    message: { text: `[${item.kind}] ${item.message}` },
+    locations: [
+      {
+        physicalLocation: {
+          artifactLocation: { uri: item.relativeFilePath },
+          ...(item.lineStart !== null ? { region: { startLine: item.lineStart } } : {}),
+        },
+      },
+    ],
+  }));
+  return sarifLog(diff.tool.version, DIFF_RULES, [...testResults, ...guardrailResults]);
 }

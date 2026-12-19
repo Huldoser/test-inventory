@@ -4,6 +4,9 @@ import type { CallExpression } from 'oxc-parser';
 import picomatch from 'picomatch';
 import { globSync } from 'tinyglobby';
 
+const ALLOWED_GLOB_CHARS = /^[\w./*[\]()+@:-]+$/;
+const ALLOWED_FROM_CHARS = /^[\w./[\]()+@:-]+$/;
+
 /** One Vite glob call, with root-relative positive and negative patterns kept together. */
 export function modulePatterns(call: CallExpression, from: string): string[] | null {
   const first = call.arguments.at(0);
@@ -31,7 +34,7 @@ export function modulePatterns(call: CallExpression, from: string): string[] | n
     const literal = negative ? item.value.slice(1) : item.value;
     if (
       !/^\.\.?\//.test(literal) ||
-      !/^[\w./*-]+$/.test(literal) ||
+      !ALLOWED_GLOB_CHARS.test(literal) ||
       literal
         .replace(/^(?:\.\.?\/)+/, '')
         .split('/')
@@ -40,13 +43,15 @@ export function modulePatterns(call: CallExpression, from: string): string[] | n
       return null;
     const target = path.posix.join(path.posix.dirname(from), literal);
     if (
-      target.split('/').some((segment) => segment.startsWith('.') || segment === 'node_modules') ||
-      !/^[\w./*-]+$/.test(target)
+      target
+        .split('/')
+        .some((segment) => segment === '.' || segment === '..' || segment === '.git' || segment === 'node_modules') ||
+      !ALLOWED_GLOB_CHARS.test(target)
     )
       return null;
     patterns.push((negative ? '!' : '') + target);
   }
-  if (!patterns.some((p) => !p.startsWith('!')) || !/^[\w./-]+$/.test(from)) return null;
+  if (!patterns.some((p) => !p.startsWith('!')) || !ALLOWED_FROM_CHARS.test(from)) return null;
   return [...new Set([...patterns, '!' + from])].sort();
 }
 

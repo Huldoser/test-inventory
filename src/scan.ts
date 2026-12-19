@@ -42,7 +42,7 @@ import {
 } from './options.ts';
 import type { ParsedFile } from './parse.ts';
 import type { FileRecords } from './records.ts';
-import { moduleResolver } from './resolve.ts';
+import { moduleResolver, sharedModuleResolvers } from './resolve.ts';
 import { noRecords, playwrightSelection, scanFile, type PlaywrightSelection } from './scan-file.ts';
 import type { Diagnostic, Framework, Inventory } from './types.ts';
 import { globalsCheck } from './vitest-config.ts';
@@ -252,7 +252,7 @@ export async function scan(options: ScanOptions): Promise<Inventory> {
   const projectDiagnostics = versionDiagnostics(framework, frameworkVersion, source, range);
   projectDiagnostics.push(...found.diagnostics);
 
-  const readerFor = moduleResolver(root);
+  const readerFor = sharedModuleResolvers.get(checked) ?? moduleResolver(root);
   const graph = new DependencyGraph(root, framework);
   const exports = new ExportedValues();
   const configs = new Configs(root, framework, readerFor, rules);

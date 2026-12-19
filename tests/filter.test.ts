@@ -127,7 +127,7 @@ test('shows a quote for', async () => {
     [null, 'filter must be an object.'],
     [
       { state: ['skip'] },
-      'filter can only have the keys states, tags, grep, only, withoutReason, unconditional, related; got "state".',
+      'filter can only have the keys states, tags, grep, only, withoutReason, unconditional, related, strictRelated; got "state".',
     ],
     [
       { states: ['skipped'] },
@@ -147,6 +147,7 @@ test('shows a quote for', async () => {
     [{ only: 'yes' }, 'filter.only must be true or false.'],
     [{ unconditional: 1 }, 'filter.unconditional must be true or false.'],
     [{ withoutReason: 1 }, 'filter.withoutReason must be true or false.'],
+    [{ strictRelated: 1 }, 'filter.strictRelated must be true or false.'],
   ])('throws a TypeError for %j', (filter, message) => {
     expect(() => filterInventory(web, filter as InventoryFilter)).toThrow(new TypeError(message));
   });

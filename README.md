@@ -18,6 +18,12 @@ Documentation: [huldoser.github.io/test-inventory](https://huldoser.github.io/te
 
 Run directly in any JavaScript or TypeScript project with Node.js 22.12 or newer. No install needed, and the scanner detects the runner and reads its config automatically.
 
+Run a zero-config health audit across every detected runner and uncollected spec file on disk:
+
+```sh
+npx test-inventory audit
+```
+
 List skipped and fixme tests with their conditions and reasons:
 
 ```sh
@@ -34,10 +40,16 @@ git diff --name-only origin/main... | npx test-inventory --related - --format co
 npx playwright test tests/orders/limit-orders.spec.ts tests/orders/market-orders.spec.ts tests/orders/order-lifecycle.spec.ts tests/portfolio.spec.ts --config playwright.config.ts --project chromium webkit
 ```
 
-Compare your branch against a git ref (or two saved scans) to catch additions, removals, renames, moves, newly skipped tests and weakened or vacuous assertions:
+Compare your branch against a git ref (or two saved scans) to catch additions, removals, renames, moves, newly skipped tests, config-excluded spec files, weakened test scripts or coverage thresholds, and weakened or vacuous assertions (add `--fail-on` to exit with code 1 on violations):
 
 ```sh
-npx test-inventory diff --git origin/main --format markdown
+npx test-inventory diff --git origin/main --all --format markdown
+```
+
+Install fail-closed local hooks for Claude Code, Cursor, Gemini CLI and/or Git `pre-commit` so newly skipped tests, `.only` focus, weakened assertions and config exclusions are blocked locally:
+
+```sh
+npx test-inventory init-hooks
 ```
 
 Emit SARIF 2.1.0 findings for GitHub Code Scanning or IDE SARIF viewers:
@@ -131,7 +143,7 @@ const todo = inventory.tests.filter((test) => test.isTodo).map((test) => test.fu
 const commands = runCommands(filterInventory(inventory, { related: ['src/orders/pricing.ts'] }));
 ```
 
-`scanWorkspace()` and `discoverRunners()` scan multi-runner workspaces in one call, `scanSource()` scans one file in memory without reading from disk, `diffInventories()` and `diffWorkspace()` compare saved scans, `diffGit()` and `diffWorkspaceGit()` compare git revisions directly, and `formatSarif()` / `formatDiffSarif()` produce SARIF 2.1.0 logs. JSON Schemas are exported as `test-inventory/schema/v1.json`, `test-inventory/schema/diff-v1.json`, `test-inventory/schema/workspace-v1.json` and `test-inventory/schema/workspace-diff-v1.json`.
+`scanWorkspace()`, `auditWorkspace()` and `discoverRunners()` scan and audit multi-runner workspaces in one call, `initHooks()` installs local AI-agent and Git pre-commit guard hooks, `scanSource()` scans one file in memory without reading from disk, `diffInventories()` and `diffWorkspace()` compare saved scans, `diffGit()` and `diffWorkspaceGit()` compare git revisions directly (including config, script and workflow guardrail checks), and `formatSarif()` / `formatDiffSarif()` produce SARIF 2.1.0 logs. JSON Schemas are exported as `test-inventory/schema/v1.json`, `test-inventory/schema/diff-v1.json`, `test-inventory/schema/workspace-v1.json` and `test-inventory/schema/workspace-diff-v1.json`.
 
 **Requirements:** Node.js 22.12 or newer on Linux, macOS or Windows. Supports Playwright 1.31+, Vitest 1.0+, Jest 27.0+, Mocha 10.0+, Jasmine 3.0+, Cypress 10.0+, WebdriverIO 7.0+, node:test 22.0+ and Bun 1.2.23+.
 

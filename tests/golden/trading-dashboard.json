@@ -250,7 +250,7 @@
     {
       "id": "3e7d121d531e37ad",
       "bodyHash": "fb117453c73db83c",
-      "dependencyHash": "1214129c22b45e1e",
+      "dependencyHash": "2ed1e39398f19b0c",
       "dependencies": [
         "src/components/OrderTicket.test.tsx",
         "src/components/OrderTicket.tsx",
@@ -351,7 +351,7 @@
     {
       "id": "f060f5a51b9b430e",
       "bodyHash": "5b7720549d4fffa6",
-      "dependencyHash": "c640cd40e8502009",
+      "dependencyHash": "1a748d3a91760c89",
       "dependencies": [
         "src/components/OrderTicket.test.tsx",
         "src/components/OrderTicket.tsx",
@@ -452,7 +452,7 @@
     {
       "id": "0deff7a937fb0e0e",
       "bodyHash": "677f778c2238bb60",
-      "dependencyHash": "379e8e387033bd92",
+      "dependencyHash": "52a2b17d8c50f2c5",
       "dependencies": [
         "src/components/OrderTicket.test.tsx",
         "src/components/OrderTicket.tsx",
@@ -553,7 +553,7 @@
     {
       "id": "a285e11e4981c451",
       "bodyHash": "60af7ff86c5dc0ba",
-      "dependencyHash": "1bfa8e910bfb3232",
+      "dependencyHash": "8f29b115363cc2c1",
       "dependencies": [
         "src/components/OrderTicket.test.tsx",
         "src/components/OrderTicket.tsx",
@@ -654,7 +654,7 @@
     {
       "id": "dad14012be79ea24",
       "bodyHash": "0efae0391cd2784d",
-      "dependencyHash": "a8a875b9b59a5e0b",
+      "dependencyHash": "6c3b950031a58c51",
       "dependencies": [
         "src/components/OrderTicket.test.tsx",
         "src/components/OrderTicket.tsx",
@@ -757,7 +757,7 @@
     {
       "id": "0592464614c27c53",
       "bodyHash": null,
-      "dependencyHash": "916d6183d775d4e5",
+      "dependencyHash": "2eaf9a61be7f59d5",
       "dependencies": [
         "src/components/OrderTicket.test.tsx",
         "src/components/OrderTicket.tsx",
@@ -858,7 +858,7 @@
     {
       "id": "8948fa5df91e1a2a",
       "bodyHash": "655d11e175a3bf19",
-      "dependencyHash": "9064a897b5513b2e",
+      "dependencyHash": "dabb7de5cf25e620",
       "dependencies": [
         "src/components/PnlBadge.test.tsx",
         "src/components/PnlBadge.tsx",
@@ -959,7 +959,7 @@
     {
       "id": "e980ef8d6e6bce41",
       "bodyHash": "c567619df9d60bfc",
-      "dependencyHash": "7078f5036e6dc6af",
+      "dependencyHash": "888f301634800cc7",
       "dependencies": [
         "src/components/PnlBadge.tsx",
         "src/components/PositionsTable.test.tsx",
@@ -1061,7 +1061,7 @@
     {
       "id": "210c284bbb4a6042",
       "bodyHash": "571f26d6081b2ae4",
-      "dependencyHash": "ab78c72d2f1dcc4b",
+      "dependencyHash": "45a96b93592bae23",
       "dependencies": [
         "src/components/PnlBadge.tsx",
         "src/components/PositionsTable.test.tsx",

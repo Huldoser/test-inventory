@@ -1,11 +1,13 @@
-import { createWriteStream, openSync, renameSync, rmSync } from 'node:fs';
+import { createWriteStream, existsSync, openSync, renameSync, rmSync } from 'node:fs';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import type { Readable, Writable } from 'node:stream';
+import { buildAuditReport, evaluateAuditFailOn, evaluateDiffFailOn, formatAuditText } from './audit.ts';
 import { readFailure } from './files.ts';
-import { runCommands } from './run-commands.ts';
+import { initHooks, type HookTarget } from './hooks.ts';
+import { runCommands, type PackageManager } from './run-commands.ts';
 import { checkFields, filterInventory, matcher, pickTestFields, type InventoryFilter } from './filter.ts';
 import {
   writeInventory,
@@ -37,8 +39,10 @@ export interface Io {
 }
 
 export const HELP = `Usage: test-inventory [glob...] [options]
-       test-inventory diff old.json new.json [--format json|markdown|sarif] [--pretty] [--output file]
-       test-inventory diff --git <baseRef> [headRef] [--all] [scan options] [--format json|markdown|sarif] [--pretty] [--output file]
+       test-inventory audit [glob...] [--format text|json|sarif] [--fail-on <rules>] [--output file]
+       test-inventory diff old.json new.json [--format json|markdown|sarif] [--fail-on <rules>] [--pretty] [--output file]
+       test-inventory diff --git <baseRef> [headRef] [--all] [scan options] [--format json|markdown|sarif] [--fail-on <rules>]
+       test-inventory init-hooks [--target claude|cursor|gemini|git|all] [--fail-on <rules>] [--dry-run]
 
 Lists the tests in the matching files as JSON, read from the source code without running them. Without globs, the
 test files are those the runner's configs in the root and the folders below it run, or for node:test and Bun those
@@ -48,6 +52,7 @@ Options:
   --framework <name>           playwright, vitest, jest, mocha, jasmine, cypress, webdriverio, node or bun
                                (default: the one the project uses)
   --all                        scan every test runner detected in the project and combine the output
+  --pattern <glob>             select matching test files instead of reading runner configs; can be repeated
   --root <dir>                 project root; paths in the output are relative to it (default: current directory)
   --ignore <glob>              leave out matching files; can be repeated (node_modules is always left out)
   --framework-version <x.y.z>  apply the rules of this framework version instead of the one in the project
@@ -63,6 +68,8 @@ Options:
   --unconditional              keep tests whose state has no condition
   --related <file>             keep tests a change to this file can affect; can be repeated; - reads files, one per
                                line, from standard input, as git diff --name-only writes them
+  --strict-related             with --related, keep only tests with resolved dependency edges (omit unfollowed fallbacks)
+  --package-manager <name>     runner launcher for --format commands: npm, pnpm, yarn, bun or auto (default: npm)
   --fields <keys>              write only these keys of each test, separated by commas; id is always kept
   --format <format>            json, jsonl (one record per line), commands (a command line per config) or sarif
                                (SARIF 2.1.0 findings) (default: json)
@@ -71,20 +78,22 @@ Options:
   -h, --help                   show this help
   -v, --version                show the version
 
-Exit codes: 0 when the scan finishes, even with diagnostics; 2 for invalid arguments, an output that cannot be
-written, or a crash. 1 is reserved for a future release.
+Exit codes: 0 when the command finishes without triggered --fail-on gates; 1 when --fail-on matches at least one
+finding; 2 for invalid arguments, an output that cannot be written, or a crash.
 
 Examples:
   test-inventory "tests/**/*.spec.ts" --framework playwright --output inventory.json
-  test-inventory "tests/**/*.spec.ts" --framework playwright --state skip --fields fullName,reason
+  test-inventory audit
   git diff --name-only main | test-inventory --related - --format commands
-  test-inventory diff --git origin/main --format markdown
+  test-inventory diff --git origin/main --all --format markdown
+  test-inventory init-hooks
 `;
 
 /** CLI names for the option names in the library's errors. */
 const FLAGS: Record<string, string> = {
   'options.patterns': 'the glob patterns',
   'options.framework': '--framework',
+  'options.frameworks': '--framework',
   'options.root': '--root',
   'options.ignore': '--ignore',
   'options.frameworkVersion': '--framework-version',
@@ -93,10 +102,14 @@ const FLAGS: Record<string, string> = {
   'options.assertionHelpers': '--assertion-helper',
   'options.baseRef': '--git',
   'options.headRef': '--git',
+  'options.packageManager': '--package-manager',
+  'options.targets': '--target',
+  'options.failOn': '--fail-on',
   'filter.states': '--state',
   'filter.tags': '--tag',
   'filter.grep': '--grep',
   'filter.related': '--related',
+  'filter.strictRelated': '--strict-related',
   fields: '--fields',
 };
 
@@ -143,8 +156,27 @@ async function text(stream: InputStream): Promise<string> {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-/** ESLint's exit codes. 1 is reserved for a future release. */
+function detectPackageManager(root: string): PackageManager {
+  for (let current = root; ; current = path.dirname(current)) {
+    if (existsSync(path.join(current, 'pnpm-lock.yaml'))) return 'pnpm';
+    if (existsSync(path.join(current, 'yarn.lock'))) return 'yarn';
+    if (existsSync(path.join(current, 'bun.lock')) || existsSync(path.join(current, 'bun.lockb'))) return 'bun';
+    if (existsSync(path.join(current, 'package-lock.json'))) return 'npm';
+    if (path.dirname(current) === current) return 'npm';
+  }
+}
+
+function resolvePackageManagerFlag(flag: string | undefined, root: string): PackageManager {
+  if (flag === undefined || flag === 'npm') return 'npm';
+  if (flag === 'auto') return detectPackageManager(root);
+  if (flag === 'pnpm' || flag === 'yarn' || flag === 'bun') return flag;
+  throw new OptionsError(
+    `options.packageManager must be "npm", "pnpm", "yarn", "bun" or "auto"; got ${JSON.stringify(flag)}.`,
+  );
+}
+
 const FINISHED = 0;
+const GATED = 1;
 const FAILED = 2;
 
 async function runDiff(argv: string[], io: Io): Promise<number> {
@@ -170,6 +202,7 @@ async function runDiff(argv: string[], io: Io): Promise<number> {
         'expand-cases': { type: 'boolean' },
         'test-package': { type: 'string', multiple: true },
         'assertion-helper': { type: 'string', multiple: true },
+        'fail-on': { type: 'string', multiple: true },
         format: { type: 'string' },
         pretty: { type: 'boolean' },
         output: { type: 'string', short: 'o' },
@@ -182,8 +215,8 @@ async function runDiff(argv: string[], io: Io): Promise<number> {
   const { values, positionals } = parsed;
   if (values.help) {
     io.stdout.write(
-      `Usage: test-inventory diff old.json new.json [--format json|markdown|sarif] [--pretty] [--output file]
-       test-inventory diff --git <baseRef> [headRef] [--all] [--pattern <glob>] [--framework <name>] [--root <dir>] [--format json|markdown|sarif] [--pretty] [--output file]
+      `Usage: test-inventory diff old.json new.json [--format json|markdown|sarif] [--fail-on <rules>] [--pretty] [--output file]
+       test-inventory diff --git <baseRef> [headRef] [--all] [--pattern <glob>] [--framework <name>] [--root <dir>] [--format json|markdown|sarif] [--fail-on <rules>] [--pretty] [--output file]
 
 Compares complete JSON inventories (single-runner or --all workspace scans), or scans git revisions directly with --git (comparing <baseRef> against the working tree, or against [headRef]).
 `,
@@ -194,6 +227,7 @@ Compares complete JSON inventories (single-runner or --all workspace scans), or 
   if (!['json', 'markdown', 'sarif'].includes(format)) return fail('--format must be json, markdown or sarif.');
   if (format === 'markdown' && values.pretty)
     return fail('--pretty indents JSON, so it does not go with --format markdown.');
+  const failOnRules = values['fail-on']?.join(',');
   const hasScanOption =
     values.all !== undefined ||
     values.pattern !== undefined ||
@@ -217,6 +251,39 @@ Compares complete JSON inventories (single-runner or --all workspace scans), or 
       return fail('pass a base git ref, and optionally a head git ref: --git <baseRef> [headRef].');
     }
     try {
+      if (failOnRules !== undefined) {
+        // Validate fail-on categories up front before running git scans.
+        evaluateDiffFailOn(
+          {
+            schemaVersion: 1,
+            tool: { name: 'test-inventory', version: toolVersion },
+            frameworks: [],
+            beforeToolVersion: toolVersion,
+            afterToolVersion: toolVersion,
+            hashesComparable: true,
+            summary: {
+              added: 0,
+              removed: 0,
+              moved: 0,
+              renamed: 0,
+              bodyChanged: 0,
+              dependenciesChanged: 0,
+              newlySkipped: 0,
+              reEnabled: 0,
+              stateChanged: 0,
+              tagsChanged: 0,
+              assertionsWeakened: 0,
+              metadataChanged: 0,
+              changed: 0,
+              unchanged: 0,
+            },
+            diffs: [],
+            guardrails: [],
+            warnings: [],
+          },
+          failOnRules,
+        );
+      }
       if (values.all) {
         const gitResult = await diffWorkspaceGit({
           baseRef: positionals[0],
@@ -282,10 +349,12 @@ Compares complete JSON inventories (single-runner or --all workspace scans), or 
       result = firstIsWorkspace
         ? diffWorkspace(inputs[0] as WorkspaceInventory, inputs[1] as WorkspaceInventory)
         : diffInventories(inputs[0] as Inventory, inputs[1] as Inventory);
+      if (failOnRules !== undefined) evaluateDiffFailOn(result, failOnRules);
     } catch (error) {
       return fail((error as Error).message);
     }
   }
+  const triggered = failOnRules !== undefined ? evaluateDiffFailOn(result, failOnRules) : [];
   const quiet = () => undefined;
   io.stdout.on('error', quiet);
   try {
@@ -300,17 +369,213 @@ Compares complete JSON inventories (single-runner or --all workspace scans), or 
       ),
     );
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'EPIPE') return FINISHED;
+    if ((error as NodeJS.ErrnoException).code === 'EPIPE') return triggered.length > 0 ? GATED : FINISHED;
     return fail(`could not write ${values.output ?? 'the output'}: ${readFailure(error)}.`);
   } finally {
     io.stdout.off('error', quiet);
   }
+  if (triggered.length > 0) {
+    io.stderr.write(`test-inventory diff: --fail-on triggered (${triggered.join(', ')}).\n`);
+    return GATED;
+  }
   return FINISHED;
+}
+
+async function runAudit(argv: string[], io: Io): Promise<number> {
+  const fail = (message: string) => {
+    io.stderr.write(`test-inventory audit: ${message}\nRun test-inventory audit --help for usage.\n`);
+    return FAILED;
+  };
+  let parsed;
+  try {
+    parsed = parseArgs({
+      args: argv,
+      allowPositionals: true,
+      strict: true,
+      options: {
+        pattern: { type: 'string', multiple: true },
+        framework: { type: 'string', multiple: true },
+        root: { type: 'string' },
+        ignore: { type: 'string', multiple: true },
+        'expand-cases': { type: 'boolean' },
+        'test-package': { type: 'string', multiple: true },
+        'assertion-helper': { type: 'string', multiple: true },
+        'fail-on': { type: 'string', multiple: true },
+        format: { type: 'string' },
+        pretty: { type: 'boolean' },
+        output: { type: 'string', short: 'o' },
+        help: { type: 'boolean', short: 'h' },
+      },
+    });
+  } catch (error) {
+    return fail((error as Error).message);
+  }
+  const { values, positionals } = parsed;
+  if (values.help) {
+    io.stdout.write(
+      `Usage: test-inventory audit [glob...] [--pattern <glob>] [--framework <name>] [--root <dir>] [--format text|json|sarif] [--fail-on <rules>] [--pretty] [--output file]
+
+Audits all detected test runners (or specified --framework runners) and uncollected test files on disk, reporting skipped tests, stray .only focus, vacuous or unawaited assertions, fixed sleeps and scanner errors.
+`,
+    );
+    return FINISHED;
+  }
+  const format = values.format ?? 'text';
+  if (!['text', 'json', 'sarif'].includes(format)) return fail('--format must be text, json or sarif.');
+  if (format === 'text' && values.pretty) return fail('--pretty indents JSON, so it does not go with --format text.');
+  const patterns = [...positionals, ...(values.pattern ?? [])];
+  const root = path.resolve(io.cwd, values.root ?? '.');
+  const failOnRules = values['fail-on']?.join(',');
+
+  let workspace: WorkspaceInventory;
+  let report;
+  let triggered: string[] = [];
+  try {
+    workspace = await scanWorkspace({
+      root,
+      patterns: patterns.length > 0 ? patterns : undefined,
+      frameworks: values.framework as Framework[] | undefined,
+      ignore: values.ignore ?? [],
+      expandCases: values['expand-cases'],
+      testPackages: values['test-package'],
+      assertionHelpers: values['assertion-helper'],
+    });
+    report = buildAuditReport(workspace, patterns.length === 0 ? root : undefined);
+    if (failOnRules !== undefined) triggered = evaluateAuditFailOn(report, failOnRules);
+  } catch (error) {
+    if (error instanceof OptionsError) {
+      return fail(error.message.replace(/^[\w.]+/, (name) => FLAGS[name]));
+    }
+    return fail((error as Error).message);
+  }
+
+  const quiet = () => undefined;
+  io.stdout.on('error', quiet);
+  try {
+    await writeOutput(io, values.output, (output) =>
+      writeTo(
+        output,
+        format === 'text'
+          ? formatAuditText(report)
+          : format === 'sarif'
+            ? `${JSON.stringify(formatSarif(workspace), null, values.pretty ? 2 : undefined)}\n`
+            : `${JSON.stringify(report, null, values.pretty ? 2 : undefined)}\n`,
+      ),
+    );
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EPIPE') return triggered.length > 0 ? GATED : FINISHED;
+    return fail(`could not write ${values.output ?? 'the output'}: ${readFailure(error)}.`);
+  } finally {
+    io.stdout.off('error', quiet);
+  }
+
+  if (triggered.length > 0) {
+    io.stderr.write(`test-inventory audit: --fail-on triggered (${triggered.join(', ')}).\n`);
+    return GATED;
+  }
+  return FINISHED;
+}
+
+function runInitHooks(argv: string[], io: Io): number {
+  const fail = (message: string) => {
+    io.stderr.write(`test-inventory init-hooks: ${message}\nRun test-inventory init-hooks --help for usage.\n`);
+    return FAILED;
+  };
+  let parsed;
+  try {
+    parsed = parseArgs({
+      args: argv,
+      allowPositionals: false,
+      strict: true,
+      options: {
+        target: { type: 'string', multiple: true },
+        root: { type: 'string' },
+        'fail-on': { type: 'string', multiple: true },
+        'dry-run': { type: 'boolean' },
+        help: { type: 'boolean', short: 'h' },
+      },
+    });
+  } catch (error) {
+    return fail((error as Error).message);
+  }
+  const { values } = parsed;
+  if (values.help) {
+    io.stdout.write(
+      `Usage: test-inventory init-hooks [--target claude|cursor|gemini|git|all] [--root <dir>] [--fail-on <rules>] [--dry-run]
+
+Installs idempotent, fail-closed local test-integrity hooks for AI coding agents (Claude Code, Cursor, Gemini CLI) and/or Git pre-commit.
+`,
+    );
+    return FINISHED;
+  }
+  const root = path.resolve(io.cwd, values.root ?? '.');
+  const rawTargets = values.target
+    ?.flatMap((item) => item.split(','))
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0);
+  const targets = rawTargets?.includes('all')
+    ? (['claude', 'cursor', 'gemini', 'git'] as HookTarget[])
+    : (rawTargets as HookTarget[] | undefined);
+  const failOn = values['fail-on']?.join(',');
+
+  try {
+    if (failOn !== undefined) {
+      // Validate categories before writing hook files.
+      evaluateDiffFailOn(
+        {
+          schemaVersion: 1,
+          tool: { name: 'test-inventory', version: toolVersion },
+          frameworks: [],
+          beforeToolVersion: toolVersion,
+          afterToolVersion: toolVersion,
+          hashesComparable: true,
+          summary: {
+            added: 0,
+            removed: 0,
+            moved: 0,
+            renamed: 0,
+            bodyChanged: 0,
+            dependenciesChanged: 0,
+            newlySkipped: 0,
+            reEnabled: 0,
+            stateChanged: 0,
+            tagsChanged: 0,
+            assertionsWeakened: 0,
+            metadataChanged: 0,
+            changed: 0,
+            unchanged: 0,
+          },
+          diffs: [],
+          guardrails: [],
+          warnings: [],
+        },
+        failOn,
+      );
+    }
+    const result = initHooks({
+      root,
+      targets: targets && targets.length > 0 ? targets : undefined,
+      failOn,
+      dryRun: values['dry-run'],
+    });
+    const prefix = values['dry-run'] ? '[dry-run] ' : '';
+    for (const file of result.files) {
+      io.stdout.write(`${prefix}${file.target}: ${file.relativeFilePath} (${file.status})\n`);
+    }
+    return FINISHED;
+  } catch (error) {
+    if (error instanceof OptionsError) {
+      return fail(error.message.replace(/^[\w.]+/, (name) => FLAGS[name]));
+    }
+    return fail((error as Error).message);
+  }
 }
 
 /** Runs the command line with the given arguments and streams. Resolves to the exit code. */
 export async function run(argv: string[], io: Io): Promise<number> {
   if (argv[0] === 'diff') return runDiff(argv.slice(1), io);
+  if (argv[0] === 'audit') return runAudit(argv.slice(1), io);
+  if (argv[0] === 'init-hooks') return runInitHooks(argv.slice(1), io);
   const fail = (message: string) => {
     io.stderr.write(`test-inventory: ${message}\nRun test-inventory --help for usage.\n`);
     return FAILED;
@@ -324,6 +589,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
       options: {
         framework: { type: 'string' },
         all: { type: 'boolean' },
+        pattern: { type: 'string', multiple: true },
         root: { type: 'string' },
         ignore: { type: 'string', multiple: true },
         'framework-version': { type: 'string' },
@@ -338,6 +604,8 @@ export async function run(argv: string[], io: Io): Promise<number> {
         'without-reason': { type: 'boolean' },
         unconditional: { type: 'boolean' },
         related: { type: 'string', multiple: true },
+        'strict-related': { type: 'boolean' },
+        'package-manager': { type: 'string' },
         fields: { type: 'string' },
         format: { type: 'string' },
         output: { type: 'string', short: 'o' },
@@ -378,6 +646,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
     only: values.only,
     withoutReason: values['without-reason'],
     unconditional: values.unconditional,
+    strictRelated: values['strict-related'],
   };
   const root = path.resolve(io.cwd, values.root ?? '.');
   if (values.related) {
@@ -390,16 +659,19 @@ export async function run(argv: string[], io: Io): Promise<number> {
     filter.related = named.map((file) => toPosixPath(path.relative(root, path.resolve(io.cwd, file.trim()))));
   }
   const fields = values.fields?.split(',').map((field) => field.trim()) as (keyof TestRecord)[] | undefined;
+  const patterns = [...positionals, ...(values.pattern ?? [])];
 
   let result: Output | WorkspaceOutput;
   let scanned: Inventory | WorkspaceInventory;
+  let packageManager: PackageManager;
   try {
+    packageManager = resolvePackageManagerFlag(values['package-manager'], root);
     // Checked before the scan, so a mistyped state or key doesn't wait for every file to be read.
     matcher(filter);
     if (fields !== undefined) checkFields(fields);
     if (values.all) {
       const workspace = await scanWorkspace({
-        patterns: positionals.length > 0 ? positionals : undefined,
+        patterns: patterns.length > 0 ? patterns : undefined,
         root,
         ignore: values.ignore ?? [],
         comments: values.comments as 'all' | undefined,
@@ -412,7 +684,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
       result = fields === undefined ? filtered : pickTestFields(filtered, fields);
     } else {
       const inventory = await scan({
-        patterns: positionals.length > 0 ? positionals : undefined,
+        patterns: patterns.length > 0 ? patterns : undefined,
         framework: values.framework as Framework | undefined,
         root,
         ignore: values.ignore ?? [],
@@ -462,7 +734,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
       const write = (chunk: string) => writeTo(output, chunk);
       if (format === 'commands') {
         // A caveat is a shell comment, so the output still runs as a script.
-        for (const item of runCommands(result as Inventory | WorkspaceInventory)) {
+        for (const item of runCommands(result as Inventory | WorkspaceInventory, { packageManager })) {
           await write(`${item.caveat === null ? '' : `# ${item.caveat}\n`}${item.command}\n`);
         }
       } else if (format === 'jsonl') {
