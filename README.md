@@ -12,7 +12,7 @@ Documentation: [huldoser.github.io/test-inventory](https://huldoser.github.io/te
 | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **CLI and library** (`test-inventory`)                                                         | Audit skipped tests, get runner commands for a git diff, compare saved scans, or read test metadata as JSON.                                                                    |
 | **GitHub Action** ([test-inventory-action](https://github.com/Huldoser/test-inventory-action)) | Comment on pull requests when tests won't run, get turned off, are removed, use `.only`, or have lost, vacuous, weakened or unawaited async assertions (with opt-in `fail-on`). |
-| **MCP server** ([test-inventory-mcp](https://github.com/Huldoser/test-inventory-mcp))          | Let Claude Code, Cursor, VS Code and other AI clients query tests, diff against git refs (`diff_git`) and get run commands without running them.                                |
+| **MCP server** ([test-inventory-mcp](https://github.com/Huldoser/test-inventory-mcp))          | Let Claude Code, Cursor, VS Code and other AI clients query tests, diff against git refs (`diff_tests`) and get run commands without running them.                              |
 
 ## Try it in 5 seconds
 
@@ -62,7 +62,7 @@ In a project with several runners, pass `--all` to scan every detected runner at
 
 ## Pull request comments (GitHub Action)
 
-[Test changes by test-inventory](https://github.com/marketplace/actions/test-changes-by-test-inventory) compares a pull request's base and head from source and comments when tests need a look before merging — including uncollected files, turned-off or removed tests, newly focused `.only` tests, lost, vacuous, weakened or unawaited async assertions, and newly added fixed waits. It needs no project install, works on pull requests from forks, and never fails a check unless you opt in with `fail-on`.
+[Test changes by test-inventory](https://github.com/marketplace/actions/test-changes-by-test-inventory) compares a pull request's base and head from source and comments when tests need a look before merging — including uncollected files, turned-off or removed tests, newly focused `.only` tests, lost, vacuous, weakened or unawaited async assertions, and newly added fixed waits — while emitting inline PR annotations in **Files changed**. It bundles the WebAssembly parser in `dist/`, needs no project install or runtime `npm ci`, works on pull requests from forks, and never fails a check unless you opt in with `fail-on`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Huldoser/test-inventory-action/main/docs/comment-dark.png">
@@ -149,7 +149,7 @@ const commands = runCommands(filterInventory(inventory, { related: ['src/orders/
 
 ## AI agents (MCP)
 
-[test-inventory-mcp](https://github.com/Huldoser/test-inventory-mcp) gives coding agents structured tools to summarize tests, inspect skip reasons, diff your branch against a git ref (`diff_git`), and get run commands for changed files.
+[test-inventory-mcp](https://github.com/Huldoser/test-inventory-mcp) gives coding agents six unified workspace-first tools (`test_summary`, `find_tests`, `get_tests`, `scan_diagnostics`, `diff_tests` and `get_run_commands`) to summarize tests across runners, inspect skip reasons, diff your branch or working tree against a git ref (`diff_tests`), and get run commands for changed files.
 
 In Claude Code, from your project folder:
 

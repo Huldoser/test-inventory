@@ -17,7 +17,7 @@ gets the answer without running the suite.
 [test-inventory-mcp](https://github.com/Huldoser/test-inventory-mcp) is a
 [Model Context Protocol](https://modelcontextprotocol.io) server built on test-inventory. Agents in Claude Code,
 Cursor, VS Code and other MCP clients call its tools instead of running commands. It reads the test files, runs no
-code from the project, never modifies project files and opens no network connections (`diff_git` checks out the
+code from the project, never modifies project files and opens no network connections (`diff_tests` materializes the
 requested git ref into a temporary folder outside the project and deletes it when done).
 
 Those promises describe the running server. `npx` may download packages during installation, and the MCP client may
@@ -30,11 +30,11 @@ In Claude Code, from the project folder:
 claude mcp add --scope project test-inventory -- npx -y test-inventory-mcp@latest
 ```
 
-`--scope project` saves the server in `.mcp.json`, so everyone who works on the project gets it. By default it detects
-the runner your project uses (`playwright`, `vitest`, `jest`, `mocha`, `jasmine`, `cypress`, `webdriverio`, `node` or
-`bun`) and scans the files its configs run. In a project with several runners, pass `--framework <name>` or let the
-agent specify `framework` per call. Globs pick files explicitly, as on the [command line](/guide/cli). The setup for
-Cursor and VS Code, the options and the security notes are in the server's
+`--scope project` saves the server in `.mcp.json`, so everyone who works on the project gets it. By default every tool
+auto-discovers all supported runners in the workspace (`playwright`, `vitest`, `jest`, `mocha`, `jasmine`, `cypress`,
+`webdriverio`, `node` or `bun`) and scans the files their configs run. To narrow a call, pass `framework` or
+`frameworks` per call (or `--framework <name>` at startup). Globs pick files explicitly, as on the
+[command line](/guide/cli). The setup for Cursor and VS Code, the options and the security notes are in the server's
 [README](https://github.com/Huldoser/test-inventory-mcp#setup).
 
 ### Verify and try it
@@ -55,18 +55,14 @@ Conditional states do not prove a test was skipped in a run, and expected-to-fai
 [key concepts](/guide/concepts) before treating these counts as execution results. If tools are missing or a path is
 refused, use the server's [troubleshooting steps](https://github.com/Huldoser/test-inventory-mcp#troubleshooting).
 
-| Tool                 | Answers                                                                                                                                                      |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `test_summary`       | Counts by state, tag and annotation, for the whole suite or for each file, tag or project, with the configs and their projects.                              |
-| `discover_runners`   | All supported test runners detected under a directory from `package.json` manifests, scripts and runner configs.                                             |
-| `workspace_summary`  | Combined reconciled counts across every detected runner in a multi-runner workspace, with per-runner breakdowns and multi-runner commands for `related`.     |
-| `find_tests`         | The tests that match states, tags, title text, changed files (`related`), projects, `.only` or a missing reason, with chosen keys.                           |
-| `get_tests`          | Every key of up to 20 tests by id, with the diagnostics about them; as many as fit in one answer, and the other ids in `remaining`.                          |
-| `scan_diagnostics`   | What the scan could not read, such as a file that failed to parse.                                                                                           |
-| `diff_inventories`   | Changes between two complete saved JSON scans: additions, removals, renames, moves, states, tags, assertions, code and dependencies, with matching evidence. |
-| `diff_git`           | Live diff comparing a git ref (commit, branch or tag) against the working tree (or another ref) without saving JSON inventories first.                       |
-| `diff_workspace_git` | Live multi-runner workspace diff comparing every detected runner (or explicit `frameworks`) against a git ref (`baseRef`) and the working tree or `headRef`. |
-| `get_run_commands`   | Runner commands for the test files a change (`related`) can affect, with their configs, projects, files and runner caveats.                                  |
+| Tool               | Answers                                                                                                                                                                |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `test_summary`     | Combined and per-runner counts across the workspace by state, tag and annotation, optional `groupBy` (`runner`, `file`, `tag`, `project`), and commands for `related`. |
+| `find_tests`       | Tests across the workspace matching states, tags, title text, changed files (`related`), projects, `.only` or missing reasons, stamped with `framework`.               |
+| `get_tests`        | Complete `TestRecord` objects (stamped with `framework`) and diagnostics for up to 20 ids; overflow ids return in `remaining`.                                         |
+| `scan_diagnostics` | Scan diagnostics across the workspace, such as parse errors, unreadable configs or uncollected files.                                                                  |
+| `diff_tests`       | Unified git revision diff (`baseRef` vs live working tree / `"WORKTREE"` or `headRef`) or saved JSON diff (`before`, `after`), including `guardrails` and dirty hints. |
+| `get_run_commands` | Runner commands across the workspace for the test files a change (`related`) can affect, with configs, projects, files and caveats.                                    |
 
 The tests have the keys of the [output](/reference/output). Each scan-tool call reads the files again, so answers follow the
 agent's edits. `related` takes the files a change touches, as `git diff --name-only` writes them, and keeps the tests
@@ -79,14 +75,14 @@ which counts custom assertion helper calls (bare names, exact member chains or `
 
 The setup command requests npm's latest published MCP version. Check your client's tool list for the tools and arguments it supports. Unknown arguments return an error.
 
-`diff_git` compares any git commit, branch or tag (`baseRef`) against the current working tree (or an optional
-`headRef`) in one call, using `git` in read-only mode to materialize the tree into an OS temp directory outside the
-project.
+`diff_tests` compares any git commit, branch or tag (`baseRef`) against the live uncommitted working tree (`headRef`
+omitted or `"WORKTREE"`) or against another ref (`headRef`), using `git` in read-only mode to materialize committed
+trees into an OS temp directory outside the project (warning in `hint` if uncommitted working-tree edits were excluded
+by an explicit `headRef`).
 
-`diff_inventories` reads saved scans instead. Pass `before` and `after`, paths inside the server's project, and
-`limit` and `cursor` for pages. Save complete JSON inventories with matching roots, patterns, filters and case
-expansion. Rename and hash comparisons require the same exact core version; warnings describe incomplete comparisons.
-See [Compare inventories](/guide/diff).
+`diff_tests` also compares saved single-runner or workspace JSON scans when `before` and `after` paths inside the
+server's project are passed instead of `baseRef`, supporting `limit` and `cursor` for pages. Save complete JSON
+inventories with matching roots, patterns, filters and case expansion. See [Compare inventories](/guide/diff).
 
 ## Fail-closed local agent hooks
 

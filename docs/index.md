@@ -30,7 +30,7 @@ features:
     link: /guide/ci#comment-on-pull-requests
     linkText: Set up the Action
   - title: MCP server for coding agents
-    details: Connect test-inventory-mcp to Claude Code, Cursor or VS Code so agents inspect tests, skip reasons, live git test diffs (diff_git) and run commands directly.
+    details: Connect test-inventory-mcp to Claude Code, Cursor or VS Code so agents inspect workspace tests, skip reasons, live git test diffs (diff_tests) and run commands directly.
     link: /guide/agents
     linkText: Connect an AI client
   - title: Diffs, stable ids and run commands

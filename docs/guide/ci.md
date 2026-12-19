@@ -16,7 +16,7 @@ the globs and `--framework`.
 [Test changes by test-inventory](https://github.com/marketplace/actions/test-changes-by-test-inventory) is a GitHub
 Action that runs these scans on each pull request and comments with what the change does to the tests: test files no
 runner config collects, tests turned off, removed, newly focused (`.only`), left without assertions, given vacuous,
-weakened or unawaited async assertions, or adding fixed waits, with the rest collapsed and each linked to its line. It needs no install of your project, works
+weakened or unawaited async assertions, or adding fixed waits, with the rest collapsed and each linked to its line (plus inline GitHub Actions annotations in **Files changed**). It bundles the WebAssembly parser in `dist/` (no project install or runtime `npm ci`), works
 on pull requests from forks, supports custom `assertion-helpers`, `test-packages` and a `sarif-file` output for GitHub Code Scanning,
 and never fails a check unless you opt in with `fail-on`. Its
 [README](https://github.com/Huldoser/test-inventory-action#usage) has the two-workflow setup (recommended for public
