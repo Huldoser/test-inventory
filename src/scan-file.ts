@@ -82,11 +82,11 @@ const ADAPTERS: Record<
   jest: (parsed, file, readModule, settings) => new JestAdapter(parsed, file, readModule, settings.testPackages),
   mocha: (parsed, file, readModule, settings) =>
     new MochaAdapter(parsed, file, readModule, settings.mochaInterface, undefined, settings.testPackages),
-  jasmine: (parsed, file, readModule) => new JasmineAdapter(parsed, file, readModule),
-  cypress: (parsed, file, readModule) => new CypressAdapter(parsed, file, readModule),
+  jasmine: (parsed, file, readModule, settings) => new JasmineAdapter(parsed, file, readModule, settings.testPackages),
+  cypress: (parsed, file, readModule, settings) => new CypressAdapter(parsed, file, readModule, settings.testPackages),
   webdriverio: (parsed, file, readModule, settings) =>
     settings.webdriverioFramework === 'jasmine'
-      ? new WebdriverIOJasmineAdapter(parsed, file, readModule)
+      ? new WebdriverIOJasmineAdapter(parsed, file, readModule, settings.testPackages)
       : new WebdriverIOMochaAdapter(parsed, file, readModule, settings.mochaInterface, settings.testPackages),
   node: (parsed, file, readModule, settings) => new NodeAdapter(parsed, file, readModule, settings.testPackages),
   bun: (parsed, file, readModule, settings) => new BunAdapter(parsed, file, readModule, settings.testPackages),

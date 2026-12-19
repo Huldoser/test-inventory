@@ -17,6 +17,8 @@ const FILES = [
   'sarif.ts',
   'run-commands.ts',
   'workspace.ts',
+  'audit.ts',
+  'hooks.ts',
 ];
 const src = path.resolve(import.meta.dirname, '../../src');
 

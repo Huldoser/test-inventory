@@ -10,9 +10,11 @@ import {
   checkStrings,
   invalid,
   type DiscoverRunnersOptions,
+  type ScanOptions,
   type WorkspaceScanOptions,
 } from './options.ts';
 import { scan } from './scan.ts';
+import { moduleResolver, sharedModuleResolvers } from './resolve.ts';
 import { summarize } from './summary.ts';
 import type { Framework, Inventory, Summary, WorkspaceInventory } from './types.ts';
 import { toolVersion } from './version.ts';
@@ -68,9 +70,13 @@ function reconcileWorkspace(inventories: Inventory[]): Inventory[] {
   });
 
   const best = new Map<string, number>();
-  for (const map of ranks) {
+  const owner = new Map<string, number>();
+  for (const [index, map] of ranks.entries()) {
     for (const [file, rank] of map) {
-      if (rank > (best.get(file) ?? 0)) best.set(file, rank);
+      if (rank > (best.get(file) ?? 0)) {
+        best.set(file, rank);
+        owner.set(file, index);
+      }
     }
   }
 
@@ -79,7 +85,7 @@ function reconcileWorkspace(inventories: Inventory[]): Inventory[] {
     const dropped = new Set<string>();
     for (const [file, rank] of ownRanks) {
       const winner = best.get(file) ?? 0;
-      if (winner > 0 && rank < winner) dropped.add(file);
+      if (winner > 0 && (rank < winner || owner.get(file) !== index)) dropped.add(file);
     }
     if (dropped.size === 0) return inventory;
     const files = inventory.files.filter((file) => !dropped.has(file.relativeFilePath));
@@ -135,22 +141,23 @@ export async function scanWorkspace(options: WorkspaceScanOptions = {}): Promise
       ? detectFrameworks(root, ignore)
       : checkFrameworks(checked.frameworks, 'options.frameworks');
 
+  const sharedReader = moduleResolver(root);
   const inventories: Inventory[] = [];
   for (const framework of frameworks) {
     signal?.throwIfAborted();
-    inventories.push(
-      await scan({
-        root,
-        framework,
-        patterns,
-        ignore,
-        comments,
-        expandCases,
-        testPackages,
-        assertionHelpers,
-        signal: signal ?? undefined,
-      }),
-    );
+    const runnerOptions: ScanOptions = {
+      root,
+      framework,
+      patterns,
+      ignore,
+      comments,
+      expandCases,
+      testPackages,
+      assertionHelpers,
+      signal: signal ?? undefined,
+    };
+    sharedModuleResolvers.set(runnerOptions, sharedReader);
+    inventories.push(await scan(runnerOptions));
   }
 
   const reconciled = inventories.length > 1 ? reconcileWorkspace(inventories) : inventories;

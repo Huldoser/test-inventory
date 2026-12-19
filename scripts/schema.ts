@@ -19,6 +19,7 @@ const OPEN_SETS = [
   'DiagnosticCode',
   'ChangeKind',
   'MatchMethod',
+  'GuardrailKind',
 ];
 
 const SCHEMA_KINDS = {

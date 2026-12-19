@@ -1,7 +1,8 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Placement } from './config-runs.ts';
 import { settingAt, type Configs, type Setting } from './config.ts';
+import { parseJsonc } from './resolve.ts';
 
 /** A file's text, or null when it is missing or can't be read. */
 function readText(file: string): string | null {
@@ -12,7 +13,35 @@ function readText(file: string): string | null {
   }
 }
 
-/** Whether a folder has a tsconfig with `vitest/globals` in its types. */
+function record(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function resolveExtendedTsconfig(entry: string, directory: string): string | null {
+  if (!entry.startsWith('.') && !path.isAbsolute(entry)) return null;
+  const candidate = path.resolve(directory, entry);
+  if (existsSync(candidate)) return candidate;
+  return !candidate.endsWith('.json') && existsSync(`${candidate}.json`) ? `${candidate}.json` : null;
+}
+
+function tsconfigHasVitestGlobals(file: string, seen = new Set<string>()): boolean {
+  if (seen.has(file)) return false;
+  seen.add(file);
+  const parsed = record(parseJsonc(readText(file) ?? ''));
+  if (!parsed) return false;
+  const types = record(parsed.compilerOptions)?.types;
+  if (Array.isArray(types) && types.includes('vitest/globals')) return true;
+  const directory = path.dirname(file);
+  const entries = Array.isArray(parsed.extends) ? parsed.extends : [parsed.extends];
+  return entries.some((entry) => {
+    const base = typeof entry === 'string' ? resolveExtendedTsconfig(entry, directory) : null;
+    return base !== null && tsconfigHasVitestGlobals(base, seen);
+  });
+}
+
+/** Whether a folder has a tsconfig (or local extended base tsconfig) with `vitest/globals` in its compilerOptions.types. */
 function typesGlobals(directory: string): boolean {
   let names: string[];
   try {
@@ -20,10 +49,7 @@ function typesGlobals(directory: string): boolean {
   } catch {
     return false;
   }
-  return names.some(
-    (name) =>
-      /^tsconfig.*\.json$/.test(name) && (readText(path.join(directory, name)) ?? '').includes('"vitest/globals"'),
-  );
+  return names.some((name) => /^tsconfig.*\.json$/.test(name) && tsconfigHasVitestGlobals(path.join(directory, name)));
 }
 
 const ASSUMED = "files that use Vitest's global test functions are taken to have them";

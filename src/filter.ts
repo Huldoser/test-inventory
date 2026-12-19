@@ -21,10 +21,15 @@ export interface InventoryFilter {
   unconditional?: boolean;
   /**
    * Keeps the tests a change to one of these files can affect: those whose `dependencies` include it, and those that
-   * reach a matching module glob or code the scan can't follow (`hasUnfollowedDependencies`). Paths are from the project root, as
-   * `dependencies` writes them. An empty list keeps only the tests the scan can't follow.
+   * reach a matching module glob or (unless `strictRelated` is true) code the scan can't follow
+   * (`hasUnfollowedDependencies`). Paths are from the project root, as `dependencies` writes them.
    */
   related?: string[];
+  /**
+   * When true alongside `related`, excludes fallback matches that have `hasUnfollowedDependencies: true` unless their
+   * resolved `dependencies` or `dependencyGlobs` directly match `related`.
+   */
+  strictRelated?: boolean;
 }
 
 /** An inventory whose test records have only `id` and the keys picked with `pickTestFields()`. */
@@ -46,6 +51,7 @@ const FILTER_KEYS: readonly string[] = [
   'withoutReason',
   'unconditional',
   'related',
+  'strictRelated',
 ] satisfies (keyof InventoryFilter)[];
 
 // Typed as a record of every key, so a key added to TestRecord fails to compile until it is listed here.
@@ -169,6 +175,7 @@ export function matcher(filter: InventoryFilter): (test: TestRecord) => boolean 
   const only = flag(checked.only, 'filter.only');
   const unconditional = flag(checked.unconditional, 'filter.unconditional');
   const withoutReason = flag(checked.withoutReason, 'filter.withoutReason');
+  const strictRelated = flag(checked.strictRelated, 'filter.strictRelated');
   // Written as a shell or Windows may write them, as `./pages/order-ticket.ts` or `pages\\order-ticket.ts`.
   const related =
     checked.related === undefined
@@ -194,7 +201,7 @@ export function matcher(filter: InventoryFilter): (test: TestRecord) => boolean 
     (!unconditional || !test.isConditional) &&
     (!withoutReason || (!test.isActive && !test.isNotLoaded && test.reason === null)) &&
     (related === null ||
-      test.hasUnfollowedDependencies ||
+      (!strictRelated && test.hasUnfollowedDependencies) ||
       test.dependencies.some((file) => related.has(file)) ||
       ((test as Partial<TestRecord>).dependencyGlobs ?? []).some(relatedGroup));
 }

@@ -239,7 +239,7 @@
     {
       "id": "f61f5968f4dfaddb",
       "bodyHash": "1c9ef60ad6a77f51",
-      "dependencyHash": "ae6f14d25f6ee03e",
+      "dependencyHash": "58c7ea4ed8d4bc5a",
       "dependencies": [
         "src/spread.js",
         "src/spread.test.js"
@@ -334,7 +334,7 @@
     {
       "id": "afb50362d1d1e3c1",
       "bodyHash": "ca1b590be950fd76",
-      "dependencyHash": "1bfcc2f0f7f7a1aa",
+      "dependencyHash": "5e554417f4b1aea0",
       "dependencies": [
         "src/spread.js",
         "src/spread.test.js"
@@ -429,7 +429,7 @@
     {
       "id": "b1e818de8d647ae9",
       "bodyHash": "4ad48227cbc6847f",
-      "dependencyHash": "fd1055208698e483",
+      "dependencyHash": "038fc15272eab04f",
       "dependencies": [
         "src/rates.js",
         "test/fx/cross-rates.js"
@@ -524,7 +524,7 @@
     {
       "id": "350b95fd14442955",
       "bodyHash": "bdc85eec4b2528df",
-      "dependencyHash": "aebdfbc064d74de8",
+      "dependencyHash": "46e76fea2be00ab0",
       "dependencies": [
         "src/rates.js",
         "test/fx/cross-rates.js"
@@ -619,7 +619,7 @@
     {
       "id": "c3002d40e43fbba8",
       "bodyHash": "d860f84295f4b486",
-      "dependencyHash": "a21bdd1a96f6cc7c",
+      "dependencyHash": "27b8002f0ebb0edf",
       "dependencies": [
         "test/fx/cross-rates.js"
       ],
@@ -713,7 +713,7 @@
     {
       "id": "5003bbcb66f2c4d8",
       "bodyHash": "45b8431fbfa9bff5",
-      "dependencyHash": "4de4251f4be8c2a4",
+      "dependencyHash": "ef9adfb67b98fa60",
       "dependencies": [
         "src/spread.js",
         "test/quotes.test.js"
@@ -810,7 +810,7 @@
     {
       "id": "bfb4e15a6db873a9",
       "bodyHash": "d860f84295f4b486",
-      "dependencyHash": "46d87631ae83d0c4",
+      "dependencyHash": "f680a4def1e6e14e",
       "dependencies": [
         "test/quotes.test.js"
       ],
@@ -906,7 +906,7 @@
     {
       "id": "274b7e7fd68f89a0",
       "bodyHash": null,
-      "dependencyHash": "5ac13abdcd823aa6",
+      "dependencyHash": "6819cc6ec40018d9",
       "dependencies": [
         "test/quotes.test.js"
       ],
@@ -1100,7 +1100,7 @@
     {
       "id": "457c1f98457894a6",
       "bodyHash": "d860f84295f4b486",
-      "dependencyHash": "770d55e179458534",
+      "dependencyHash": "dca631cebbf80950",
       "dependencies": [
         "test/quotes.test.js"
       ],
@@ -1197,7 +1197,7 @@
     {
       "id": "76080f80b7409d6f",
       "bodyHash": "3d04eccdef041ad5",
-      "dependencyHash": "d7556c6d1c784bd0",
+      "dependencyHash": "89749b516d0ae478",
       "dependencies": [
         "src/spread.js",
         "test/quotes.test.js"
@@ -1292,7 +1292,7 @@
     {
       "id": "02559aef5ccc9c9e",
       "bodyHash": "63b90d7db0d0a1eb",
-      "dependencyHash": "b64e88be62571463",
+      "dependencyHash": "5ba62b304edc1151",
       "dependencies": [
         "src/spread.js",
         "test/quotes.test.js"
@@ -1389,7 +1389,7 @@
     {
       "id": "e12b1b58db0220bc",
       "bodyHash": "3730d9e37e6c28c9",
-      "dependencyHash": "89e888f9f2be6007",
+      "dependencyHash": "511fd47827053847",
       "dependencies": [
         "test/quotes.test.js"
       ],

@@ -1,10 +1,11 @@
 import { execFile, spawn } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { diffInventories, diffWorkspace, type InventoryDiff, type WorkspaceDiff } from './diff.ts';
+import { diffTreeGuardrails } from './guardrails.ts';
 import {
   checkObject,
   checkSignal,
@@ -18,6 +19,10 @@ import { scan } from './scan.ts';
 import { scanWorkspace } from './workspace.ts';
 
 const execFileAsync = promisify(execFile);
+
+const SKIPPED_BINARY_ASSET =
+  /\.(?:png|jpe?g|gif|webp|avif|ico|mp4|webm|mov|mp3|wav|ogg|flac|pdf|zip|tar|gz|tgz|bz2|xz|7z|wasm|node|exe|dll|so|dylib|ttf|otf|woff2?)$/i;
+const SNAPSHOT_SEGMENT = /(?:^|\/)(?:__snapshots__|__image_snapshots__|[^/]+-snapshots)(?:\/|$)/i;
 
 /** Options for comparing test inventories across git revisions. */
 export interface GitDiffOptions extends ScanOptions {
@@ -60,6 +65,10 @@ interface TreeEntry {
   relativePath: string;
 }
 
+function shouldMaterializePath(relativePath: string): boolean {
+  return !SKIPPED_BINARY_ASSET.test(relativePath) || SNAPSHOT_SEGMENT.test(relativePath);
+}
+
 function runGit(args: string[], cwd: string, signal: AbortSignal | null): Promise<string> {
   signal?.throwIfAborted();
   return execFileAsync('git', args, {
@@ -88,7 +97,10 @@ async function resolveCommit(ref: string, option: string, cwd: string, signal: A
   }
 }
 
-/** Reads every blob listed in `entries` with a single `git cat-file --batch` call and writes them under `dest`. */
+/**
+ * Streams every blob listed in `entries` from a single `git cat-file --batch` process directly to `dest` without
+ * buffering the whole repository in memory.
+ */
 async function materializeBlobs(
   entries: TreeEntry[],
   dest: string,
@@ -96,42 +108,73 @@ async function materializeBlobs(
   signal: AbortSignal | null,
 ): Promise<void> {
   if (entries.length === 0) return;
-  const bytes = await new Promise<Buffer>((resolve, reject) => {
-    const child = spawn('git', ['cat-file', '--batch'], {
-      cwd,
-      stdio: ['pipe', 'pipe', 'ignore'],
-      signal: signal ?? undefined,
-    });
-    const chunks: Buffer[] = [];
-    child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
-    child.on('error', reject);
-    child.on('close', () => {
-      resolve(Buffer.concat(chunks));
-    });
-    child.stdin.end(`${entries.map((entry) => entry.oid).join('\n')}\n`);
+  const createdDirs = new Set<string>([dest]);
+  const child = spawn('git', ['cat-file', '--batch'], {
+    cwd,
+    stdio: ['pipe', 'pipe', 'ignore'],
+    signal: signal ?? undefined,
   });
 
-  const createdDirs = new Set<string>([dest]);
-  let offset = 0;
-  for (const entry of entries) {
-    signal?.throwIfAborted();
-    const newline = bytes.indexOf(0x0a, offset);
-    const header = bytes.subarray(offset, newline).toString('utf8');
-    const size = Number(header.slice(header.lastIndexOf(' ') + 1));
-    const start = newline + 1;
-    const end = start + size;
-    offset = end + 1;
-    const target = path.resolve(dest, entry.relativePath);
+  const writes: Promise<void>[] = [];
+  const writeEntry = async (relativePath: string, data: Buffer): Promise<void> => {
+    const target = path.resolve(dest, relativePath);
     const dir = path.dirname(target);
     if (!createdDirs.has(dir)) {
       await mkdir(dir, { recursive: true });
       createdDirs.add(dir);
     }
-    await writeFile(target, bytes.subarray(start, end));
-  }
+    await writeFile(target, data);
+  };
+
+  await new Promise<void>((resolve, reject) => {
+    let buffer: Buffer = Buffer.alloc(0);
+    let entryIndex = 0;
+
+    const drain = () => {
+      while (entryIndex < entries.length) {
+        const newline = buffer.indexOf(0x0a);
+        if (newline === -1) return;
+        const header = buffer.subarray(0, newline).toString('utf8');
+        const size = Number(header.slice(header.lastIndexOf(' ') + 1));
+        const total = newline + 1 + size + 1;
+        if (buffer.length < total) return;
+        const payload = Buffer.from(buffer.subarray(newline + 1, newline + 1 + size));
+        buffer = buffer.subarray(total);
+        const entry = entries[entryIndex++];
+        writes.push(writeEntry(entry.relativePath, payload));
+      }
+    };
+
+    child.stdout.on('data', (chunk: Buffer) => {
+      buffer = buffer.length === 0 ? chunk : Buffer.concat([buffer, chunk]);
+      drain();
+    });
+    child.on('error', reject);
+    child.on('close', () => {
+      resolve();
+    });
+    child.stdin.end(`${entries.map((entry) => entry.oid).join('\n')}\n`);
+  });
+
+  signal?.throwIfAborted();
+  await Promise.all(writes);
 }
 
-/** Materializes a committed git tree under a disposable temporary directory outside the project and scans it. */
+/** Untracked `.gitignore`d files present in `realRoot`, excluded when comparing a git commit against the working tree. */
+async function gitIgnoredUntracked(realRoot: string, signal: AbortSignal | null): Promise<string[]> {
+  const raw = await runGit(['ls-files', '--others', '--ignored', '--exclude-standard', '-z'], realRoot, signal);
+  return raw
+    .split('\0')
+    .filter((file) => file.length > 0)
+    .map(toPosixPath);
+}
+
+/**
+ * Materializes a committed git tree from `toplevel` under a disposable temporary directory outside the project (so
+ * monorepo root manifests, lockfiles, tsconfigs and sibling workspace packages stay intact when `subpath` is a
+ * sub-package), links read-only `node_modules` for symmetric `tsconfig` `extends` and runner version resolution, and
+ * scans the requested root.
+ */
 async function withGitCommit<T>(
   commit: string,
   toplevel: string,
@@ -139,9 +182,7 @@ async function withGitCommit<T>(
   signal: AbortSignal | null,
   run: (root: string) => Promise<T>,
 ): Promise<T> {
-  const treeArgs = subpath === '' ? ['ls-tree', '-r', '-z', commit] : ['ls-tree', '-r', '-z', commit, '--', subpath];
-  const raw = await runGit(treeArgs, toplevel, signal);
-  const prefix = subpath === '' ? '' : `${subpath}/`;
+  const raw = await runGit(['ls-tree', '-r', '-z', commit], toplevel, signal);
   const entries: TreeEntry[] = [];
   for (const line of raw.split('\0')) {
     if (!line) continue;
@@ -152,15 +193,22 @@ async function withGitCommit<T>(
     const file = line.slice(tab + 1);
     // Only regular files (100644/100755); skip symlinks (120000) and submodules (160000) for isolation.
     if (mode !== '100644' && mode !== '100755') continue;
-    const relativePath = file.slice(prefix.length);
-    entries.push({ oid, relativePath });
+    if (!shouldMaterializePath(file)) continue;
+    entries.push({ oid, relativePath: file });
   }
-  const tempRoot = await realpath(await mkdtemp(path.join(tmpdir(), 'test-inventory-git-')));
+  const tempToplevel = await realpath(await mkdtemp(path.join(tmpdir(), 'test-inventory-git-')));
   try {
-    await materializeBlobs(entries, tempRoot, toplevel, signal);
-    return await run(tempRoot);
+    await materializeBlobs(entries, tempToplevel, toplevel, signal);
+    const liveNodeModules = path.join(toplevel, 'node_modules');
+    const tempNodeModules = path.join(tempToplevel, 'node_modules');
+    if (existsSync(liveNodeModules) && !existsSync(tempNodeModules)) {
+      await symlink(liveNodeModules, tempNodeModules, 'junction');
+    }
+    const scanRoot = subpath === '' ? tempToplevel : path.join(tempToplevel, subpath);
+    await mkdir(scanRoot, { recursive: true });
+    return await run(scanRoot);
   } finally {
-    await rm(tempRoot, { recursive: true, force: true });
+    await rm(tempToplevel, { recursive: true, force: true });
   }
 }
 
@@ -205,6 +253,7 @@ async function resolveGitContext(options: unknown): Promise<{
  */
 export async function diffGit(options: GitDiffOptions): Promise<GitDiffResult> {
   const { toplevel, realRoot, subpath, baseCommit, headCommit, signal } = await resolveGitContext(options);
+  const baseIgnore = options.ignore ?? [];
   const scanOptions: ScanOptions = {
     patterns: options.patterns,
     framework: options.framework,
@@ -216,11 +265,33 @@ export async function diffGit(options: GitDiffOptions): Promise<GitDiffResult> {
     assertionHelpers: options.assertionHelpers,
     signal: options.signal,
   };
-  const scanAt = (root: string) => scan({ ...scanOptions, root });
-  const before = await withGitCommit(baseCommit, toplevel, subpath, signal, scanAt);
-  const after =
-    headCommit === null ? await scanAt(realRoot) : await withGitCommit(headCommit, toplevel, subpath, signal, scanAt);
-  return { baseCommit, headCommit, diff: diffInventories(before, after) };
+  const scanAt = (root: string, extraIgnore: string[] = []) =>
+    scan({
+      ...scanOptions,
+      ignore: extraIgnore.length > 0 ? [...baseIgnore, ...extraIgnore] : options.ignore,
+      root,
+    });
+  const diff = await withGitCommit(baseCommit, toplevel, subpath, signal, async (beforeRoot) => {
+    const before = await scanAt(beforeRoot);
+    if (headCommit === null) {
+      const ignored = await gitIgnoredUntracked(realRoot, signal);
+      const after = await scanAt(realRoot, ignored);
+      const baseDiff = diffInventories(before, after);
+      return {
+        ...baseDiff,
+        guardrails: diffTreeGuardrails(beforeRoot, realRoot, before, after, ignored, baseDiff.guardrails),
+      };
+    }
+    return withGitCommit(headCommit, toplevel, subpath, signal, async (afterRoot) => {
+      const after = await scanAt(afterRoot);
+      const baseDiff = diffInventories(before, after);
+      return {
+        ...baseDiff,
+        guardrails: diffTreeGuardrails(beforeRoot, afterRoot, before, after, [], baseDiff.guardrails),
+      };
+    });
+  });
+  return { baseCommit, headCommit, diff };
 }
 
 /**
@@ -229,6 +300,7 @@ export async function diffGit(options: GitDiffOptions): Promise<GitDiffResult> {
  */
 export async function diffWorkspaceGit(options: WorkspaceGitDiffOptions): Promise<WorkspaceGitDiffResult> {
   const { toplevel, realRoot, subpath, baseCommit, headCommit, signal } = await resolveGitContext(options);
+  const baseIgnore = options.ignore ?? [];
   const scanOptions: WorkspaceScanOptions = {
     patterns: options.patterns,
     frameworks: options.frameworks,
@@ -239,9 +311,31 @@ export async function diffWorkspaceGit(options: WorkspaceGitDiffOptions): Promis
     assertionHelpers: options.assertionHelpers,
     signal: options.signal,
   };
-  const scanAt = (root: string) => scanWorkspace({ ...scanOptions, root });
-  const before = await withGitCommit(baseCommit, toplevel, subpath, signal, scanAt);
-  const after =
-    headCommit === null ? await scanAt(realRoot) : await withGitCommit(headCommit, toplevel, subpath, signal, scanAt);
-  return { baseCommit, headCommit, diff: diffWorkspace(before, after) };
+  const scanAt = (root: string, extraIgnore: string[] = []) =>
+    scanWorkspace({
+      ...scanOptions,
+      ignore: extraIgnore.length > 0 ? [...baseIgnore, ...extraIgnore] : options.ignore,
+      root,
+    });
+  const diff = await withGitCommit(baseCommit, toplevel, subpath, signal, async (beforeRoot) => {
+    const before = await scanAt(beforeRoot);
+    if (headCommit === null) {
+      const ignored = await gitIgnoredUntracked(realRoot, signal);
+      const after = await scanAt(realRoot, ignored);
+      const baseDiff = diffWorkspace(before, after);
+      return {
+        ...baseDiff,
+        guardrails: diffTreeGuardrails(beforeRoot, realRoot, before, after, ignored, baseDiff.guardrails),
+      };
+    }
+    return withGitCommit(headCommit, toplevel, subpath, signal, async (afterRoot) => {
+      const after = await scanAt(afterRoot);
+      const baseDiff = diffWorkspace(before, after);
+      return {
+        ...baseDiff,
+        guardrails: diffTreeGuardrails(beforeRoot, afterRoot, before, after, [], baseDiff.guardrails),
+      };
+    });
+  });
+  return { baseCommit, headCommit, diff };
 }

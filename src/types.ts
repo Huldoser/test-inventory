@@ -633,6 +633,18 @@ export interface CloneGroup {
   testIds: string[];
 }
 
+/** Config, script, workflow or file-exclusion guardrail weakening detected between two revisions. */
+export type GuardrailKind =
+  'file-excluded' | 'script-weakened' | 'coverage-lowered' | 'forbid-only-disabled' | 'workflow-weakened';
+
+/** One config, test-script, workflow or uncollected-file guardrail finding between two revisions. */
+export interface GuardrailChange {
+  kind: GuardrailKind;
+  relativeFilePath: string;
+  lineStart: Position | null;
+  message: string;
+}
+
 /** The deterministic comparison of two saved inventories. */
 export interface InventoryDiff {
   schemaVersion: 1;
@@ -645,6 +657,8 @@ export interface InventoryDiff {
   summary: Record<ChangeKind | 'changed' | 'unchanged', number>;
   changes: TestChange[];
   clones: { before: CloneGroup[]; after: CloneGroup[] };
+  /** Config, test-script, workflow and uncollected-file guardrail changes detected between revisions. */
+  guardrails: GuardrailChange[];
   warnings: string[];
 }
 
@@ -661,5 +675,7 @@ export interface WorkspaceDiff {
   summary: Record<ChangeKind | 'changed' | 'unchanged', number>;
   /** One inventory diff per framework, in canonical framework order. */
   diffs: InventoryDiff[];
+  /** Combined config, test-script, workflow and uncollected-file guardrail changes across the workspace. */
+  guardrails: GuardrailChange[];
   warnings: string[];
 }

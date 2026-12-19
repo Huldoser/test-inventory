@@ -3,10 +3,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { run } from '../src/cli.ts';
 
 vi.mock('../src/scan.ts', () => ({
-  scan: vi.fn((options: { patterns: string[] }) =>
+  scan: vi.fn((options: { patterns?: string[] }) =>
     // A thrown value need not be an Error; the CLI reports both kinds.
     // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
-    Promise.reject(options.patterns[0] === 'string' ? 'a thrown string' : new Error('glob engine exploded')),
+    Promise.reject(options.patterns?.[0] === 'string' ? 'a thrown string' : new Error('glob engine exploded')),
   ),
 }));
 
@@ -25,5 +25,18 @@ describe('run', () => {
     });
     expect(code).toBe(2);
     expect(err.join('')).toMatch(message);
+  });
+
+  it('exits with 2 when audit encounters an unexpected error', async () => {
+    const stderr = new PassThrough();
+    const err: string[] = [];
+    stderr.on('data', (chunk: Buffer) => err.push(chunk.toString()));
+    const code = await run(['audit', '--framework', 'vitest'], {
+      stdout: new PassThrough(),
+      stderr,
+      cwd: process.cwd(),
+    });
+    expect(code).toBe(2);
+    expect(err.join('')).toContain('glob engine exploded');
   });
 });

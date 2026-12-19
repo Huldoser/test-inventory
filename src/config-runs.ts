@@ -324,6 +324,7 @@ export class ConfigRuns {
   private readonly folderStates = new Map<string, FolderState>();
   /** The project Jest runs with when no config is found up to the root. */
   private jestDefaults: Project | null = null;
+  private subpackageJestState: boolean | null = null;
   private mochaDefaults: Project | null = null;
   private nodeRuns: ((file: string) => boolean) | null = null;
   /** What the `node --test` scripts of a folder's package.json run, by the folder; null for none. */
@@ -404,9 +405,10 @@ export class ConfigRuns {
     if (this.framework === 'webdriverio') return this.placeWebdriverIO(file);
     if (this.framework === 'node') return this.placeNode(file);
     if (this.framework === 'bun') return this.placeBun(file);
-    // Jest started at the root reads the config there only, and the others through its `projects`.
-    const rootConfig = this.framework === 'jest' ? this.configs.inFolder(this.configs.root) : null;
-    const around = this.framework !== 'jest' ? this.configs.around(file) : rootConfig ? [rootConfig] : [];
+    // Jest started at the root reads an explicit root config (and any `projects` it names). When the root has only an
+    // unconfigured package.json (as in a monorepo root), prefer explicit sub-package Jest configs above the file, and
+    // do not fall back to the unconfigured root manifest if any sub-package in the workspace owns its own Jest config.
+    const around = this.jestOrNestedConfigs(file);
     // A config selected by filtered package scripts runs with their arguments during discovery.
     const scripted = new Set<string>();
     if (this.findsFiles && around.length) {
@@ -437,7 +439,7 @@ export class ConfigRuns {
       return this.unknownPlacement(unknown, file);
     }
     const nearest = around.at(-1) ?? null;
-    if (nearest === null && this.framework === 'jest') {
+    if (nearest === null && this.framework === 'jest' && !this.hasSubpackageJest()) {
       // Jest then reads a package.json above the root, taken to have no `jest` key: its defaults apply from the root.
       this.jestDefaults ??= this.jestProject(this.noConfig(), emptySettings(), this.configs.root, emptySettings());
       const runs = this.jestDefaults.runs as (file: string) => Run | false;
@@ -446,9 +448,50 @@ export class ConfigRuns {
     return {
       config: nearest,
       settings: nearest?.settings ?? null,
-      runs: nearest ? false : null,
-      projects: nearest ? [] : null,
+      runs: nearest || this.hasSubpackageJest() ? false : null,
+      projects: nearest || this.hasSubpackageJest() ? [] : null,
     };
+  }
+
+  /** Every unique folder strictly below `root` that holds a candidate file or lies between one and `root`. */
+  private candidateSubfolders(): Set<string> {
+    const folders = new Set<string>();
+    for (const candidate of this.candidates) {
+      for (let folder = path.dirname(candidate); isInside(this.configs.root, folder); folder = path.dirname(folder)) {
+        if (folders.has(folder)) break;
+        folders.add(folder);
+      }
+    }
+    return folders;
+  }
+
+  /** Whether sub-packages below `root` define their own Jest configs or scripts while `root` has no explicit Jest setup. */
+  private hasSubpackageJest(): boolean {
+    if (this.framework !== 'jest') return false;
+    if (this.subpackageJestState !== null) return this.subpackageJestState;
+    if (this.routesIn(this.configs.root).length > 0) {
+      this.subpackageJestState = false;
+      return false;
+    }
+    for (const folder of this.candidateSubfolders()) {
+      if (this.configs.inFolder(folder) !== null || this.routesIn(folder).length > 0) {
+        this.subpackageJestState = true;
+        return true;
+      }
+    }
+    this.subpackageJestState = false;
+    return false;
+  }
+
+  /** Resolves the configs around `file`, preferring sub-package Jest configs over an unconfigured monorepo root manifest. */
+  private jestOrNestedConfigs(file: string): ConfigFile[] {
+    if (this.framework !== 'jest') return this.configs.around(file);
+    const rootConfig = this.configs.inFolder(this.configs.root);
+    if (rootConfig && !this.configs.isUnconfiguredJestRoot(rootConfig)) return [rootConfig];
+    const explicitBelow = this.configs.around(file).filter((config) => config !== rootConfig);
+    if (explicitBelow.length > 0) return explicitBelow;
+    if (this.hasSubpackageJest()) return [];
+    return rootConfig ? [rootConfig] : [];
   }
 
   /** Retains candidates without claiming a project runs them when the runner constructs its projects at runtime. */
@@ -1240,7 +1283,10 @@ export class ConfigRuns {
    */
   private nodeFiles(): (relative: string) => boolean {
     const { root } = this.configs;
-    const fromRoot = this.nodeFolderFiles(root) ?? this.nodeGlobs(root, [[]]);
+    const rootNode = this.nodeFolderFiles(root);
+    const hasSubpackageNode =
+      rootNode === null && [...this.candidateSubfolders()].some((folder) => this.nodeFolderFiles(folder) !== null);
+    const fromRoot = rootNode ?? (hasSubpackageNode ? () => false : this.nodeGlobs(root, [[]]));
     return (relative) => {
       const file = path.join(root, relative);
       let runs = fromRoot(relative);

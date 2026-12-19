@@ -1,5 +1,6 @@
+import { diffInventoryGuardrails } from './guardrails.ts';
 import { checkInventory, checkWorkspaceInventory } from './inventory-input.ts';
-import { FRAMEWORKS, OptionsError } from './options.ts';
+import { FRAMEWORKS, majorMinor, OptionsError } from './options.ts';
 import { summarize } from './summary.ts';
 import type {
   ChangeKind,
@@ -15,7 +16,16 @@ import type {
 } from './types.ts';
 import { toolVersion } from './version.ts';
 
-export type { ChangeKind, CloneGroup, InventoryDiff, MatchMethod, TestChange, WorkspaceDiff } from './types.ts';
+export type {
+  ChangeKind,
+  CloneGroup,
+  GuardrailChange,
+  GuardrailKind,
+  InventoryDiff,
+  MatchMethod,
+  TestChange,
+  WorkspaceDiff,
+} from './types.ts';
 
 const KINDS: ChangeKind[] = [
   'added',
@@ -121,6 +131,23 @@ function changed(before: TestRecord, after: TestRecord, hashesComparable: boolea
     .sort();
 }
 
+/**
+ * Versions at or above `0.18.0` with a standard `x.y.z` release tag share the same canonical AST/dependency hash format
+ * until a future hash-breaking epoch is added here, so patch/minor upgrades keep rename and assertion diffing active.
+ */
+function hashGeneration(version: string): string {
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
+  if (!match) return `exact:${version}`;
+  const [, majorText, minorText] = match;
+  const parsed = majorMinor(`${majorText}.${minorText}`);
+  if (parsed && (parsed[0] > 0 || parsed[1] >= 18)) return 'epoch:0.18';
+  return `exact:${version}`;
+}
+
+function areHashesComparable(beforeVersion: string, afterVersion: string): boolean {
+  return beforeVersion === afterVersion || hashGeneration(beforeVersion) === hashGeneration(afterVersion);
+}
+
 function specificAssertions(test: TestRecord): number {
   return test.assertionCount - test.weakAssertionCount - test.vacuousAssertionCount;
 }
@@ -128,7 +155,15 @@ function specificAssertions(test: TestRecord): number {
 function assertionsWeakened(before: TestRecord, after: TestRecord): boolean {
   if (before.assertionCount > 0 && after.assertionCount === 0) return true;
   if (after.vacuousAssertionCount > before.vacuousAssertionCount) return true;
-  return after.weakAssertionCount > before.weakAssertionCount && specificAssertions(after) < specificAssertions(before);
+  if (after.unawaitedAssertionCount > before.unawaitedAssertionCount) return true;
+  if (after.weakAssertionCount > before.weakAssertionCount && specificAssertions(after) < specificAssertions(before)) {
+    return true;
+  }
+  return (
+    specificAssertions(before) >= 2 &&
+    specificAssertions(after) > 0 &&
+    specificAssertions(after) * 2 <= specificAssertions(before)
+  );
 }
 
 function kindsOf(
@@ -171,7 +206,7 @@ export function diffInventories(before: Inventory, after: Inventory): InventoryD
     throw new OptionsError(
       'before and after must use the same framework. Scan both revisions with the same --framework.',
     );
-  const hashesComparable = before.tool.version === after.tool.version;
+  const hashesComparable = areHashesComparable(before.tool.version, after.tool.version);
   const left = new Set(before.tests);
   const right = new Set(after.tests);
   const pairs: { before: TestRecord; after: TestRecord; match: MatchMethod }[] = [];
@@ -232,6 +267,7 @@ export function diffInventories(before: Inventory, after: Inventory): InventoryD
     summary,
     changes,
     clones: { before: clones(before), after: clones(after) },
+    guardrails: diffInventoryGuardrails(before, after),
     warnings: [
       ...(!hashesComparable
         ? [
@@ -288,7 +324,8 @@ export function diffWorkspace(before: WorkspaceInventory, after: WorkspaceInvent
       summary[key] += diff.summary[key];
     }
   }
-  const hashesComparable = before.tool.version === after.tool.version && diffs.every((diff) => diff.hashesComparable);
+  const hashesComparable =
+    areHashesComparable(before.tool.version, after.tool.version) && diffs.every((diff) => diff.hashesComparable);
   const warnings = new Set<string>();
   if (!hashesComparable) {
     warnings.add(
@@ -307,6 +344,7 @@ export function diffWorkspace(before: WorkspaceInventory, after: WorkspaceInvent
     hashesComparable,
     summary,
     diffs,
+    guardrails: diffInventoryGuardrails(before, after),
     warnings: [...warnings],
   };
 }

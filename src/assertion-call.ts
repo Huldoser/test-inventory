@@ -1,5 +1,5 @@
-import type { CallExpression, Expression, IdentifierReference, Node } from 'oxc-parser';
-import { childNodes, propertyName, unwrap, type FunctionNode } from './ast.ts';
+import type { CallExpression, Expression, IdentifierReference, MemberExpression, Node } from 'oxc-parser';
+import { childNodes, isFunctionNode, propertyName, unwrap, type FunctionNode } from './ast.ts';
 import { moduleBinding } from './frameworks/bindings.ts';
 import type { Framework } from './types.ts';
 import type { Values } from './values.ts';
@@ -233,7 +233,9 @@ function assertionTarget(
     const binding = moduleBinding(node.name, values, scopes);
     if (binding === null) {
       const declaration = values.declarationOf(node.name, scopes);
-      if (!declaration) return node.name === 'expect' ? 'expect' : node.name === 'expectAsync' ? 'expectAsync' : null;
+      if (!declaration || isFunctionNode(declaration)) {
+        return node.name === 'expect' ? 'expect' : node.name === 'expectAsync' ? 'expectAsync' : null;
+      }
       return declaration.type === 'VariableDeclarator' &&
         declaration.init !== null &&
         isConfiguredExpect(declaration.init, values, scopes, extraPackages)
@@ -317,8 +319,9 @@ function readPrimitive(expression: Expression | undefined, values: Values, scope
     }
     return { ok: false };
   }
-  if (node.type === 'Identifier' && node.name === 'undefined' && !values.declarationOf('undefined', scopes)) {
-    return { ok: true, value: undefined };
+  if (node.type === 'Identifier' && !values.declarationOf(node.name, scopes)) {
+    if (node.name === 'undefined') return { ok: true, value: undefined };
+    if (node.name === 'NaN') return { ok: true, value: Number.NaN };
   }
   if (node.type === 'UnaryExpression' && (node.operator === '-' || node.operator === '+')) {
     const inner = readPrimitive(node.argument, values, scopes);
@@ -521,6 +524,86 @@ function assertMethodName(callee: Expression, values: Values, scopes: readonly N
   return (moduleBinding((callee as IdentifierReference).name, values, scopes) as { imported: string }).imported;
 }
 
+const WEAK_CYPRESS_CHAINERS = new Set(['exist', 'be.ok', 'be.defined', 'not.be.null', 'not.be.undefined']);
+const CHAI_PROPERTY_ASSERTIONS = new Set(['true', 'false', 'null', 'undefined', 'NaN', 'ok', 'exist', 'defined']);
+
+function classifyCypressAssertion(
+  call: CallExpression,
+  values: Values,
+  scopes: readonly Node[],
+): AssertionClassification {
+  const first = readPrimitive(argExpression(call, 0), values, scopes);
+  const weak = first.ok && typeof first.value === 'string' && WEAK_CYPRESS_CHAINERS.has(first.value) ? 1 : 0;
+  return { count: 1, weak, vacuous: 0 };
+}
+
+function isBareDiscardedParent(parent: Node | null | undefined): boolean {
+  return (
+    parent?.type === 'ExpressionStatement' ||
+    parent?.type === 'AwaitExpression' ||
+    (parent?.type === 'UnaryExpression' && parent.operator === 'void')
+  );
+}
+
+/**
+ * Classifies a terminal Chai BDD property assertion such as `expect(true).to.be.true` or `expect(order).to.exist`
+ * (`count` is 0 because the base `expect(...)` call already counted the assertion).
+ */
+export function classifyChaiPropertyAssertion(
+  member: MemberExpression,
+  parent: Node | null | undefined,
+  values: Values,
+  scopes: readonly Node[],
+  extraPackages?: ReadonlySet<string>,
+): AssertionClassification {
+  if (
+    (parent?.type === 'MemberExpression' && unwrap(parent.object) === member) ||
+    (parent?.type === 'CallExpression' && unwrap(parent.callee) === member)
+  ) {
+    return NONE;
+  }
+  const prop = propertyName(member);
+  if (prop === null || !CHAI_PROPERTY_ASSERTIONS.has(prop)) return NONE;
+  let current: Expression = unwrap(member.object);
+  let negated = false;
+  let asyncModifier = false;
+  while (current.type === 'MemberExpression') {
+    const mod = propertyName(current);
+    if (mod === 'not') negated = !negated;
+    else if (mod === 'resolves' || mod === 'rejects' || mod === 'eventually') asyncModifier = true;
+    else if (mod === null || !CHAI_CHAIN.has(mod)) return NONE;
+    current = unwrap(current.object);
+  }
+  if (current.type !== 'CallExpression' || current.optional) return NONE;
+  const baseTarget = classifyTarget(current.callee, values, scopes, extraPackages);
+  if (baseTarget !== 'expect' && baseTarget !== 'expectCall') return NONE;
+  const subject = readPrimitive(argExpression(current, 0), values, scopes);
+  if (!asyncModifier && subject.ok) {
+    const val = subject.value;
+    const holds =
+      prop === 'true'
+        ? val === true
+        : prop === 'false'
+          ? val === false
+          : prop === 'null'
+            ? val === null
+            : prop === 'undefined'
+              ? val === undefined
+              : prop === 'NaN'
+                ? Number.isNaN(val)
+                : prop === 'ok'
+                  ? Boolean(val)
+                  : prop === 'exist'
+                    ? val !== null && val !== undefined
+                    : val !== undefined;
+    if (negated ? !holds : holds) return { count: 0, weak: 0, vacuous: 1 };
+  }
+  const weak = negated
+    ? prop === 'null' || prop === 'undefined' || prop === 'NaN'
+    : prop === 'exist' || prop === 'ok' || prop === 'defined';
+  return { count: 0, weak: weak ? 1 : 0, vacuous: 0 };
+}
+
 /** Classifies a single CallExpression inside a test body for assertion counts, weak matchers and vacuous checks. */
 export function classifyAssertionCall(
   call: CallExpression,
@@ -528,6 +611,7 @@ export function classifyAssertionCall(
   scopes: readonly Node[],
   extraPackages?: ReadonlySet<string>,
   assertionHelpers?: ReadonlySet<string>,
+  parent?: Node | null,
 ): AssertionClassification {
   if (call.optional) return NONE;
   const api = classifyTarget(call.callee, values, scopes, extraPackages);
@@ -538,13 +622,16 @@ export function classifyAssertionCall(
     api === 'expectPoll' ||
     api === 'expectElement'
   ) {
-    return { count: 1, weak: 0, vacuous: 0 };
+    return { count: 1, weak: 0, vacuous: isBareDiscardedParent(parent) ? 1 : 0 };
   }
   if (api === 'nodeAssert') return classifyAssertCall(null, call, values, scopes);
   if (api === 'nodeMethod' || api === 'chaiMethod') {
     return classifyAssertCall(assertMethodName(unwrap(call.callee), values, scopes), call, values, scopes);
   }
-  if (isCypressAssertion(call, values, scopes) || isCustomAssertionHelper(call, assertionHelpers)) {
+  if (isCypressAssertion(call, values, scopes)) {
+    return classifyCypressAssertion(call, values, scopes);
+  }
+  if (isCustomAssertionHelper(call, assertionHelpers)) {
     return { count: 1, weak: 0, vacuous: 0 };
   }
   return classifyExpectMatcher(call, values, scopes, extraPackages);

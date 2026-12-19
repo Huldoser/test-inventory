@@ -234,6 +234,17 @@ const TYPES = new Set(['TSInterfaceDeclaration', 'TSTypeAliasDeclaration']);
 
 /** Vitest calls that load or mock a module by its path. */
 const VI_MODULE_CALLS = new Set(['mock', 'doMock', 'unmock', 'doUnmock', 'importActual', 'importMock']);
+const JEST_MODULE_CALLS = new Set([
+  'mock',
+  'doMock',
+  'dontMock',
+  'unmock',
+  'deepUnmock',
+  'requireActual',
+  'requireMock',
+  'createMockFromModule',
+]);
+const BUN_MOCK_CALLS = new Set(['module']);
 
 /** Reasons the resolver gives for an installed package, whose code the hash leaves out on purpose. */
 const PACKAGE_REASONS = new Set([
@@ -1602,7 +1613,12 @@ export class DependencyGraph {
             } else if (CALLS.has(property.name) && SNAPSHOT_MATCHERS.has(target)) {
               unit.snapshots.push({ matcher: target, name: null, isParts: false });
             }
-            if (object.type === 'Identifier' && object.name === 'vi' && VI_MODULE_CALLS.has(property.name)) {
+            if (
+              object.type === 'Identifier' &&
+              ((object.name === 'vi' && VI_MODULE_CALLS.has(property.name)) ||
+                (object.name === 'jest' && JEST_MODULE_CALLS.has(property.name)) ||
+                (object.name === 'mock' && BUN_MOCK_CALLS.has(property.name)))
+            ) {
               loadsByPath(node.arguments.at(0), scopes, node);
             }
             if (object.type === 'MetaProperty' && property.name.startsWith('glob')) {
@@ -1943,7 +1959,12 @@ export function fileDependencies(
   return (test) => {
     let own = calls.get(test.call);
     if (!own) {
-      own = graph.unit(moduleOf(test.frame), [test.call], [], types);
+      const firstArg = test.call.arguments.at(0);
+      const titleCut =
+        firstArg?.type === 'Literal' && typeof firstArg.value === 'string'
+          ? [{ start: firstArg.start, end: firstArg.end }]
+          : [];
+      own = graph.unit(moduleOf(test.frame), [test.call], titleCut, types);
       calls.set(test.call, own);
     }
     const roots = [own];

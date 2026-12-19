@@ -119,7 +119,7 @@ The command lines that run the tests an inventory keeps, as `--format commands` 
 for Cypress one for each testing type, with the projects that run the tests. See
 [Commands that run the tests](/guide/cli#commands-that-run-the-tests) for how each runner takes the files.
 
-<!-- types: runCommands, RunCommand -->
+<!-- types: runCommands, RunCommand, RunCommandsOptions, PackageManager -->
 
 To run the tests a change to the orders blotter can affect:
 
@@ -133,7 +133,7 @@ for (const { command, caveat } of runCommands(affected)) console.log(caveat ?? '
 Compares two complete saved inventories, matching tests by id and body hash. See [Compare inventories](/guide/diff)
 for matching rules, change categories, hash compatibility and incomplete-scan warnings.
 
-<!-- types: diffInventories, InventoryDiff, TestChange, ChangeKind, MatchMethod, CloneGroup -->
+<!-- types: diffInventories, InventoryDiff, TestChange, ChangeKind, MatchMethod, CloneGroup, GuardrailChange, GuardrailKind -->
 
 Read complete scans saved with the same version and scan options, then compare them:
 
@@ -190,6 +190,15 @@ Formats static scan findings (`formatSarif`) or diff regressions (`formatDiffSar
 for GitHub Code Scanning or IDE SARIF viewers.
 
 <!-- types: formatSarif, formatDiffSarif, SarifLog, SarifRule, SarifResult, SarifLocation, SarifLevel -->
+
+## auditWorkspace and initHooks
+
+`auditWorkspace()` scans all detected runners and candidate test files on disk to build an `AuditReport`,
+`formatAuditText()` formats the human-readable scorecard, `evaluateAuditFailOn()` / `evaluateDiffFailOn()` evaluate
+`--fail-on` gates, and `initHooks()` writes idempotent local hooks for Claude Code, Cursor, Gemini CLI and Git
+`pre-commit`.
+
+<!-- types: auditWorkspace, buildAuditReport, formatAuditText, evaluateAuditFailOn, evaluateDiffFailOn, AuditReport, initHooks, InitHooksOptions, InitHooksResult -->
 
 ## Inventory
 

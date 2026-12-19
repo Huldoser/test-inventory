@@ -51,7 +51,12 @@ export class WebdriverIOJasmineAdapter extends JasmineAdapter {
   protected override readonly refusedEffect =
     'WebdriverIO fails the worker that runs the spec file, which runs none of its specs, nor those of the files grouped with it';
 
-  constructor(parsed: ParsedFile, file: FileContext, readModule: ModuleReader | null) {
-    super(parsed, bundled(file, [6, 3], [5, 0]), readModule);
+  constructor(
+    parsed: ParsedFile,
+    file: FileContext,
+    readModule: ModuleReader | null,
+    testPackages?: ReadonlySet<string>,
+  ) {
+    super(parsed, bundled(file, [6, 3], [5, 0]), readModule, testPackages);
   }
 }

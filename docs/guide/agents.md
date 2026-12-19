@@ -88,6 +88,17 @@ project.
 expansion. Rename and hash comparisons require the same exact core version; warnings describe incomplete comparisons.
 See [Compare inventories](/guide/diff).
 
+## Fail-closed local agent hooks
+
+Because MCP tool calls are optional, an AI coding agent trying to make a build green can skip calling an audit tool
+after weakening or skipping a test. Install fail-closed local hooks so Claude Code (`.claude/settings.json`), Cursor
+(`.cursor/hooks.json`), Gemini CLI (`.gemini/settings.json`) and/or Git `pre-commit` run `test-inventory diff --git HEAD --all --fail-on ...`
+automatically and block turns or commits with exit code `1` whenever tests are weakened or excluded:
+
+```sh
+npx test-inventory init-hooks
+```
+
 ## Command line
 
 An agent with a shell can run the command line itself. The [filters](/guide/cli#filters) and `--fields` keep the

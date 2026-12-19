@@ -100,6 +100,13 @@
           },
           "description": "One inventory diff per framework, in canonical framework order."
         },
+        "guardrails": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/GuardrailChange"
+          },
+          "description": "Combined config, test-script, workflow and uncollected-file guardrail changes across the workspace."
+        },
         "warnings": {
           "type": "array",
           "items": {
@@ -116,6 +123,7 @@
         "hashesComparable",
         "summary",
         "diffs",
+        "guardrails",
         "warnings"
       ],
       "description": "The deterministic comparison of two multi-runner workspace scans."
@@ -271,6 +279,13 @@
             "after"
           ]
         },
+        "guardrails": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/GuardrailChange"
+          },
+          "description": "Config, test-script, workflow and uncollected-file guardrail changes detected between revisions."
+        },
         "warnings": {
           "type": "array",
           "items": {
@@ -288,6 +303,7 @@
         "summary",
         "changes",
         "clones",
+        "guardrails",
         "warnings"
       ],
       "description": "The deterministic comparison of two saved inventories."
@@ -1528,6 +1544,56 @@
         "testIds"
       ],
       "description": "Tests with identical syntax-tree bodies, including trivial bodies; this does not prove they test the same thing."
+    },
+    "GuardrailChange": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/definitions/GuardrailKind"
+        },
+        "relativeFilePath": {
+          "type": "string"
+        },
+        "lineStart": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "relativeFilePath",
+        "lineStart",
+        "message"
+      ],
+      "description": "One config, test-script, workflow or uncollected-file guardrail finding between two revisions."
+    },
+    "GuardrailKind": {
+      "description": "Config, script, workflow or file-exclusion guardrail weakening detected between two revisions. Other values may be added in later releases.",
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "file-excluded",
+            "script-weakened",
+            "coverage-lowered",
+            "forbid-only-disabled",
+            "workflow-weakened"
+          ]
+        },
+        {
+          "type": "string"
+        }
+      ]
     }
   }
 }

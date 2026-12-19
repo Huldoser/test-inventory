@@ -189,7 +189,8 @@ dispatch, arbitrary callbacks and installed helpers can contain additional waits
   with the code each module executes when it loads.
 
 It uses syntax-tree hashing like `bodyHash`: formatting, comments and moving a test to another line do not change
-it. The declaration includes its title, so renaming a test can change `dependencyHash` without changing `bodyHash`.
+it. Plain string literal titles are excluded so renaming a test literal does not change `dependencyHash`; dynamic or
+imported title expressions remain tracked.
 Installed packages are excluded. [Known limits](/guide/limits#what-dependencyhash-leaves-out) explains both missing
 inputs and shared inputs that can make the hash change more broadly than the test's behavior.
 
@@ -784,8 +785,9 @@ the record described above, and filters and `--fields` work the same way.
 - The package follows semantic versioning. Before 1.0, a breaking change comes in a minor release.
 - Adding a key, a diagnostic code or a value to an open set keeps `schemaVersion`. Read the output in a way that
   ignores keys you don't know; the published schema allows them.
-- These sets are open, so a reader should expect values it doesn't know yet: `framework`, `state`, `stateSource` and
-  the diagnostic `code`. The published schema lists the known values and accepts any string.
+- These sets are open, so a reader should expect values it doesn't know yet: `framework`, `state`, `stateSource`,
+  `guardrails` `kind` (`GuardrailKind`), `ChangeKind`, `MatchMethod` and the diagnostic `code`. The published schema
+  lists the known values and accepts any string.
 - Removing or renaming a key, or changing its type or meaning, raises `schemaVersion` by one and is a breaking release.
 - Each `schemaVersion` has its own schema file, shipped in the package as `test-inventory/schema/v1.json` and
   published on this site.
