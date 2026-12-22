@@ -1,5 +1,22 @@
 # test-inventory
 
+## 0.20.0
+
+### Minor Changes
+
+- [#198](https://github.com/Huldoser/test-inventory/pull/198) [`7a35218`](https://github.com/Huldoser/test-inventory/commit/7a352183fa0e9973d0476412dd9a3ff71d39895d) - Make the agent and git hooks work, and judge weakened tests by what they check instead of how many assertions they have:
+
+  - Add `test-inventory hook <claude|cursor|gemini|git>`, which `init-hooks` now installs. The hooks from 0.19 ran `diff --fail-on`, whose exit code 1 no agent stops for. An agent now gets each change that weakens the tests back once, in the form it reads, compared with the start of its session, so a change it already committed counts too. The git hook checks the staged files instead of the working copy. Run `init-hooks` again to replace the old hooks. It also works in linked worktrees, sub-packages and with `core.hooksPath`, and writes nothing when one of the hooks can't be installed. `initHooks()` returns the `command` of each file instead of one for all.
+  - Add `specificAssertions` and `ineffectiveAssertionCount` to every test. `assertionsWeakened` now finds a single deleted assertion, an early `return`, `if (false)` and a `try` that ignores the error, and no longer reports merging assertions into `toEqual()`, moving them to another test or helper, or splitting a test. `toThrow()` without an argument and `toMatchObject({})` count as weak. Scans saved with 0.18 or 0.19 can't be compared by hash with new ones.
+  - Add `diffFindings()` and the `--fail-on` categories `ineffective`, `expected-to-fail` and `retries-raised`. `removed` no longer counts a test whose checks are in another test, or whose code was deleted with it.
+  - Add `diff --git <baseRef> --staged` and the `staged` option, and return `deletedFiles` from `diffGit()` and `diffWorkspaceGit()`.
+  - `audit` lists the test files of a package whose config it can't read under `unknownFiles` instead of reporting them as uncollected.
+  - Scan suites with shared helpers up to five times faster.
+
+### Patch Changes
+
+- [#200](https://github.com/Huldoser/test-inventory/pull/200) [`92eb1d0`](https://github.com/Huldoser/test-inventory/commit/92eb1d0685ea3989c3ae1963d4fe1760421753cc) - Fix scans of large repositories that ran out of memory since 0.19.0. A scan kept at most 512 imported modules and read the others again each time they were needed, but still held on to every earlier copy.
+
 ## 0.19.0
 
 ### Minor Changes
