@@ -7,15 +7,18 @@ import { promisify } from 'node:util';
 import { diffInventories, diffWorkspace, type InventoryDiff, type WorkspaceDiff } from './diff.ts';
 import { diffTreeGuardrails } from './guardrails.ts';
 import {
+  checkFlag,
   checkObject,
   checkSignal,
   checkString,
   invalid,
+  OptionsError,
   toPosixPath,
   type ScanOptions,
   type WorkspaceScanOptions,
 } from './options.ts';
 import { scan } from './scan.ts';
+import type { Inventory, WorkspaceInventory } from './types.ts';
 import { scanWorkspace } from './workspace.ts';
 
 const execFileAsync = promisify(execFile);
@@ -30,14 +33,18 @@ export interface GitDiffOptions extends ScanOptions {
   baseRef: string;
   /** Optional git commit, branch or tag to scan as the head revision; omit to compare against the working tree. */
   headRef?: string;
+  /** Compare against the staged files, as a pre-commit hook needs, instead of the working tree. */
+  staged?: boolean;
 }
 
 /** Result of comparing test inventories across git revisions. */
 export interface GitDiffResult {
   /** Resolved 40-character commit SHA of `baseRef`. */
   baseCommit: string;
-  /** Resolved 40-character commit SHA of `headRef`, or `null` when comparing against the working tree. */
+  /** Resolved 40-character commit SHA of `headRef`, or `null` when comparing against the working tree or staged files. */
   headCommit: string | null;
+  /** Files under the root that the head no longer has, sorted; `evaluateDiffFailOn()` takes them as an option. */
+  deletedFiles: string[];
   /** The inventory diff between base and head. */
   diff: InventoryDiff;
 }
@@ -48,14 +55,18 @@ export interface WorkspaceGitDiffOptions extends WorkspaceScanOptions {
   baseRef: string;
   /** Optional git commit, branch or tag to scan as the head revision; omit to compare against the working tree. */
   headRef?: string;
+  /** Compare against the staged files, as a pre-commit hook needs, instead of the working tree. */
+  staged?: boolean;
 }
 
 /** Result of comparing multi-runner workspace scans across git revisions. */
 export interface WorkspaceGitDiffResult {
   /** Resolved 40-character commit SHA of `baseRef`. */
   baseCommit: string;
-  /** Resolved 40-character commit SHA of `headRef`, or `null` when comparing against the working tree. */
+  /** Resolved 40-character commit SHA of `headRef`, or `null` when comparing against the working tree or staged files. */
   headCommit: string | null;
+  /** Files under the root that the head no longer has, sorted; `evaluateDiffFailOn()` takes them as an option. */
+  deletedFiles: string[];
   /** The workspace diff between base and head. */
   diff: WorkspaceDiff;
 }
@@ -65,14 +76,39 @@ interface TreeEntry {
   relativePath: string;
 }
 
-function shouldMaterializePath(relativePath: string): boolean {
+/** The staged files as a tree; git refuses while a merge has conflicts. */
+async function stagedTree(toplevel: string, signal: AbortSignal | null): Promise<string> {
+  try {
+    return (await runGit(['write-tree'], toplevel, signal)).trim();
+  } catch {
+    throw new Error('Could not read the staged files. Resolve the merge conflicts first.');
+  }
+}
+
+export function shouldMaterializePath(relativePath: string): boolean {
   return !SKIPPED_BINARY_ASSET.test(relativePath) || SNAPSHOT_SEGMENT.test(relativePath);
 }
 
-function runGit(args: string[], cwd: string, signal: AbortSignal | null): Promise<string> {
+/**
+ * The environment git runs in. For a hook in a linked worktree, git sets GIT_DIR without the folder it belongs to, and
+ * every folder then passes for the top of the repository, so git is left to find it again.
+ */
+export function gitEnvironment(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
+  const { GIT_DIR, ...rest } = process.env;
+  const isHook = rest.GIT_PREFIX !== undefined && rest.GIT_WORK_TREE === undefined;
+  return { ...rest, ...(GIT_DIR === undefined || isHook ? {} : { GIT_DIR }), ...extra };
+}
+
+export function runGit(
+  args: string[],
+  cwd: string,
+  signal: AbortSignal | null,
+  env?: Record<string, string>,
+): Promise<string> {
   signal?.throwIfAborted();
   return execFileAsync('git', args, {
     cwd,
+    env: gitEnvironment(env),
     encoding: 'utf8',
     maxBuffer: 128 * 1024 * 1024,
     signal: signal ?? undefined,
@@ -106,11 +142,13 @@ async function materializeBlobs(
   dest: string,
   cwd: string,
   signal: AbortSignal | null,
+  env: Record<string, string> | undefined,
 ): Promise<void> {
   if (entries.length === 0) return;
   const createdDirs = new Set<string>([dest]);
   const child = spawn('git', ['cat-file', '--batch'], {
     cwd,
+    env: gitEnvironment(env),
     stdio: ['pipe', 'pipe', 'ignore'],
     signal: signal ?? undefined,
   });
@@ -170,19 +208,20 @@ async function gitIgnoredUntracked(realRoot: string, signal: AbortSignal | null)
 }
 
 /**
- * Materializes a committed git tree from `toplevel` under a disposable temporary directory outside the project (so
+ * Materializes a commit or tree git holds from `toplevel` under a disposable temporary directory outside the project (so
  * monorepo root manifests, lockfiles, tsconfigs and sibling workspace packages stay intact when `subpath` is a
  * sub-package), links read-only `node_modules` for symmetric `tsconfig` `extends` and runner version resolution, and
  * scans the requested root.
  */
-async function withGitCommit<T>(
-  commit: string,
+async function withGitTree<T>(
+  tree: string,
   toplevel: string,
   subpath: string,
   signal: AbortSignal | null,
+  env: Record<string, string> | undefined,
   run: (root: string) => Promise<T>,
 ): Promise<T> {
-  const raw = await runGit(['ls-tree', '-r', '-z', commit], toplevel, signal);
+  const raw = await runGit(['ls-tree', '-r', '-z', tree], toplevel, signal, env);
   const entries: TreeEntry[] = [];
   for (const line of raw.split('\0')) {
     if (!line) continue;
@@ -198,7 +237,7 @@ async function withGitCommit<T>(
   }
   const tempToplevel = await realpath(await mkdtemp(path.join(tmpdir(), 'test-inventory-git-')));
   try {
-    await materializeBlobs(entries, tempToplevel, toplevel, signal);
+    await materializeBlobs(entries, tempToplevel, toplevel, signal, env);
     const liveNodeModules = path.join(toplevel, 'node_modules');
     const tempNodeModules = path.join(tempToplevel, 'node_modules');
     if (existsSync(liveNodeModules) && !existsSync(tempNodeModules)) {
@@ -212,26 +251,27 @@ async function withGitCommit<T>(
   }
 }
 
-async function resolveGitContext(options: unknown): Promise<{
+/** The two revisions to compare: trees or commits git knows, and where the working copy is. */
+export interface Revisions {
   toplevel: string;
   realRoot: string;
+  /** The root's path inside the repository; `''` for its top folder. */
   subpath: string;
-  baseCommit: string;
-  headCommit: string | null;
+  before: string;
+  /** Null for the working copy. */
+  after: string | null;
+  /** The tree to look for deleted files in, when the working copy itself is compared. */
+  deletedIn?: string;
   signal: AbortSignal | null;
-}> {
-  const checked = checkObject(options, 'options');
-  const baseRef = checkRef(checked.baseRef, 'options.baseRef');
-  const headRef = checked.headRef === undefined ? null : checkRef(checked.headRef, 'options.headRef');
-  const signal = checkSignal(checked.signal, 'options.signal');
-  signal?.throwIfAborted();
-  if (checked.root !== undefined && (typeof checked.root !== 'string' || checked.root === '')) {
-    throw invalid('options.root', 'a non-empty string');
-  }
-  const root = path.resolve(checked.root ?? process.cwd());
-  if (!existsSync(root) || !statSync(root).isDirectory()) {
-    throw invalid('options.root', `a directory, and ${root} is not one`);
-  }
+  /** Where git finds objects kept outside the repository's own. */
+  env?: Record<string, string>;
+}
+
+/** Where a folder is in the git repository around it. */
+export async function locateInGit(
+  root: string,
+  signal: AbortSignal | null,
+): Promise<Pick<Revisions, 'toplevel' | 'realRoot' | 'subpath'>> {
   let toplevel: string;
   try {
     toplevel = await realpath((await runGit(['rev-parse', '--show-toplevel'], root, signal)).trim());
@@ -241,23 +281,82 @@ async function resolveGitContext(options: unknown): Promise<{
     );
   }
   const realRoot = await realpath(root);
-  const subpath = toPosixPath(path.relative(toplevel, realRoot));
-  const baseCommit = await resolveCommit(baseRef, 'options.baseRef', toplevel, signal);
-  const headCommit = headRef === null ? null : await resolveCommit(headRef, 'options.headRef', toplevel, signal);
-  return { toplevel, realRoot, subpath, baseCommit, headCommit, signal };
+  return { toplevel, realRoot, subpath: toPosixPath(path.relative(toplevel, realRoot)) };
+}
+
+/** Files under the root that git has in the first revision and not in the second, from the root. */
+async function deletedFiles({ realRoot, before, after, deletedIn, signal, env }: Revisions): Promise<string[]> {
+  const to = after ?? deletedIn;
+  const args = ['diff', '--name-only', '--diff-filter=D', '--no-renames', '--no-ext-diff', '--relative', '-z', before];
+  const raw = await runGit(to === undefined ? args : [...args, to], realRoot, signal, env);
+  return raw
+    .split('\0')
+    .filter((file) => file.length > 0)
+    .sort();
+}
+
+/** Scans both revisions the same way and compares them, guardrails outside the tests included. */
+async function compare<S extends Inventory | WorkspaceInventory, D extends InventoryDiff | WorkspaceDiff>(
+  revisions: Revisions,
+  scanAt: (root: string, ignored: string[]) => Promise<S>,
+  diffOf: (before: S, after: S) => D,
+): Promise<{ diff: D; deletedFiles: string[] }> {
+  const { toplevel, realRoot, subpath, signal, env } = revisions;
+  const at = <T>(tree: string, run: (root: string) => Promise<T>) =>
+    withGitTree(tree, toplevel, subpath, signal, env, run);
+  const diff = await at(revisions.before, async (beforeRoot) => {
+    const before = await scanAt(beforeRoot, []);
+    const against = async (afterRoot: string, ignored: string[]) => {
+      const after = await scanAt(afterRoot, ignored);
+      const found = diffOf(before, after);
+      return {
+        ...found,
+        guardrails: diffTreeGuardrails(beforeRoot, afterRoot, before, after, ignored, found.guardrails),
+      };
+    };
+    return revisions.after === null
+      ? against(realRoot, await gitIgnoredUntracked(realRoot, signal))
+      : at(revisions.after, (afterRoot) => against(afterRoot, []));
+  });
+  return { diff, deletedFiles: await deletedFiles(revisions) };
+}
+
+async function resolveGitContext(
+  options: unknown,
+): Promise<Revisions & { baseCommit: string; headCommit: string | null }> {
+  const checked = checkObject(options, 'options');
+  const baseRef = checkRef(checked.baseRef, 'options.baseRef');
+  const headRef = checked.headRef === undefined ? null : checkRef(checked.headRef, 'options.headRef');
+  const staged = checkFlag(checked.staged, 'options.staged');
+  if (staged && headRef !== null) {
+    throw new OptionsError('options.staged compares with the staged files, so it does not go with options.headRef.');
+  }
+  const signal = checkSignal(checked.signal, 'options.signal');
+  signal?.throwIfAborted();
+  if (checked.root !== undefined && (typeof checked.root !== 'string' || checked.root === '')) {
+    throw invalid('options.root', 'a non-empty string');
+  }
+  const root = path.resolve(checked.root ?? process.cwd());
+  if (!existsSync(root) || !statSync(root).isDirectory()) {
+    throw invalid('options.root', `a directory, and ${root} is not one`);
+  }
+  const place = await locateInGit(root, signal);
+  const baseCommit = await resolveCommit(baseRef, 'options.baseRef', place.toplevel, signal);
+  const headCommit = headRef === null ? null : await resolveCommit(headRef, 'options.headRef', place.toplevel, signal);
+  const after = staged ? await stagedTree(place.toplevel, signal) : headCommit;
+  return { ...place, before: baseCommit, after, signal, baseCommit, headCommit };
 }
 
 /**
- * Compares test inventories between `baseRef` and either `headRef` or the current working tree, without modifying
- * the repository or creating worktrees inside it.
+ * Compares test inventories between `baseRef` and `headRef`, the staged files or the current working tree, without
+ * modifying the repository or creating worktrees inside it.
  */
 export async function diffGit(options: GitDiffOptions): Promise<GitDiffResult> {
-  const { toplevel, realRoot, subpath, baseCommit, headCommit, signal } = await resolveGitContext(options);
+  const { baseCommit, headCommit, ...revisions } = await resolveGitContext(options);
   const baseIgnore = options.ignore ?? [];
   const scanOptions: ScanOptions = {
     patterns: options.patterns,
     framework: options.framework,
-    ignore: options.ignore,
     frameworkVersion: options.frameworkVersion,
     comments: options.comments,
     expandCases: options.expandCases,
@@ -265,77 +364,47 @@ export async function diffGit(options: GitDiffOptions): Promise<GitDiffResult> {
     assertionHelpers: options.assertionHelpers,
     signal: options.signal,
   };
-  const scanAt = (root: string, extraIgnore: string[] = []) =>
-    scan({
-      ...scanOptions,
-      ignore: extraIgnore.length > 0 ? [...baseIgnore, ...extraIgnore] : options.ignore,
-      root,
-    });
-  const diff = await withGitCommit(baseCommit, toplevel, subpath, signal, async (beforeRoot) => {
-    const before = await scanAt(beforeRoot);
-    if (headCommit === null) {
-      const ignored = await gitIgnoredUntracked(realRoot, signal);
-      const after = await scanAt(realRoot, ignored);
-      const baseDiff = diffInventories(before, after);
-      return {
-        ...baseDiff,
-        guardrails: diffTreeGuardrails(beforeRoot, realRoot, before, after, ignored, baseDiff.guardrails),
-      };
-    }
-    return withGitCommit(headCommit, toplevel, subpath, signal, async (afterRoot) => {
-      const after = await scanAt(afterRoot);
-      const baseDiff = diffInventories(before, after);
-      return {
-        ...baseDiff,
-        guardrails: diffTreeGuardrails(beforeRoot, afterRoot, before, after, [], baseDiff.guardrails),
-      };
-    });
-  });
-  return { baseCommit, headCommit, diff };
+  const found = await compare(
+    revisions,
+    (root, ignored) =>
+      scan({ ...scanOptions, ignore: ignored.length > 0 ? [...baseIgnore, ...ignored] : options.ignore, root }),
+    diffInventories,
+  );
+  return { baseCommit, headCommit, ...found };
 }
 
-/**
- * Compares multi-runner workspace scans between `baseRef` and either `headRef` or the current working tree, without
- * modifying the repository or creating worktrees inside it.
- */
-export async function diffWorkspaceGit(options: WorkspaceGitDiffOptions): Promise<WorkspaceGitDiffResult> {
-  const { toplevel, realRoot, subpath, baseCommit, headCommit, signal } = await resolveGitContext(options);
+/** Compares multi-runner workspace scans of two revisions already looked up in git. */
+export async function diffWorkspaceRevisions(
+  revisions: Revisions,
+  options: Omit<WorkspaceScanOptions, 'root'>,
+): Promise<{ diff: WorkspaceDiff; deletedFiles: string[] }> {
   const baseIgnore = options.ignore ?? [];
   const scanOptions: WorkspaceScanOptions = {
     patterns: options.patterns,
     frameworks: options.frameworks,
-    ignore: options.ignore,
     comments: options.comments,
     expandCases: options.expandCases,
     testPackages: options.testPackages,
     assertionHelpers: options.assertionHelpers,
     signal: options.signal,
   };
-  const scanAt = (root: string, extraIgnore: string[] = []) =>
-    scanWorkspace({
-      ...scanOptions,
-      ignore: extraIgnore.length > 0 ? [...baseIgnore, ...extraIgnore] : options.ignore,
-      root,
-    });
-  const diff = await withGitCommit(baseCommit, toplevel, subpath, signal, async (beforeRoot) => {
-    const before = await scanAt(beforeRoot);
-    if (headCommit === null) {
-      const ignored = await gitIgnoredUntracked(realRoot, signal);
-      const after = await scanAt(realRoot, ignored);
-      const baseDiff = diffWorkspace(before, after);
-      return {
-        ...baseDiff,
-        guardrails: diffTreeGuardrails(beforeRoot, realRoot, before, after, ignored, baseDiff.guardrails),
-      };
-    }
-    return withGitCommit(headCommit, toplevel, subpath, signal, async (afterRoot) => {
-      const after = await scanAt(afterRoot);
-      const baseDiff = diffWorkspace(before, after);
-      return {
-        ...baseDiff,
-        guardrails: diffTreeGuardrails(beforeRoot, afterRoot, before, after, [], baseDiff.guardrails),
-      };
-    });
-  });
-  return { baseCommit, headCommit, diff };
+  return compare(
+    revisions,
+    (root, ignored) =>
+      scanWorkspace({
+        ...scanOptions,
+        ignore: ignored.length > 0 ? [...baseIgnore, ...ignored] : options.ignore,
+        root,
+      }),
+    diffWorkspace,
+  );
+}
+
+/**
+ * Compares multi-runner workspace scans between `baseRef` and `headRef`, the staged files or the current working tree,
+ * without modifying the repository or creating worktrees inside it.
+ */
+export async function diffWorkspaceGit(options: WorkspaceGitDiffOptions): Promise<WorkspaceGitDiffResult> {
+  const { baseCommit, headCommit, ...revisions } = await resolveGitContext(options);
+  return { baseCommit, headCommit, ...(await diffWorkspaceRevisions(revisions, options)) };
 }

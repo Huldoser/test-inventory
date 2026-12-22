@@ -1,6 +1,7 @@
 import path from 'node:path';
 import type { InventoryDiff, WorkspaceDiff } from './diff.ts';
-import { findCandidateTestFiles } from './guardrails.ts';
+import { diffFindings, type DiffFindingCategory, type DiffFindingsOptions } from './diff-findings.ts';
+import { findCandidateTestFiles, unknownSelection } from './guardrails.ts';
 import { checkObject, OptionsError, type WorkspaceScanOptions } from './options.ts';
 import type { Diagnostic, Framework, Summary, TestRecord, Tool, WorkspaceInventory } from './types.ts';
 import { toolVersion } from './version.ts';
@@ -35,6 +36,7 @@ export type AuditFailCategory =
   | 'focused'
   | 'unawaited'
   | 'vacuous'
+  | 'ineffective'
   | 'empty'
   | 'no-assertions'
   | 'skipped'
@@ -44,19 +46,7 @@ export type AuditFailCategory =
   | 'any';
 
 /** Categories inside an `InventoryDiff` or `WorkspaceDiff` that `diff --fail-on` can gate on. */
-export type DiffFailCategory =
-  | 'focused'
-  | 'newly-skipped'
-  | 'removed'
-  | 'assertions-weakened'
-  | 'vacuous'
-  | 'unawaited'
-  | 'fixed-waits'
-  | 'empty'
-  | 'no-assertions'
-  | 'uncollected'
-  | 'guardrails'
-  | 'any';
+export type DiffFailCategory = DiffFindingCategory | 'any';
 
 /** Output of `auditWorkspace()`: zero-execution health scorecard across all detected runners and candidate test files. */
 export interface AuditReport {
@@ -66,9 +56,12 @@ export interface AuditReport {
   summary: Summary;
   findings: {
     uncollectedFiles: AuditUncollectedFile[];
+    /** Test files the scan can't tell about, as their package has a config whose test files it could not work out. */
+    unknownFiles: AuditUncollectedFile[];
     focusedTests: AuditTestFinding[];
     unawaitedAssertions: AuditTestFinding[];
     vacuousAssertions: AuditTestFinding[];
+    ineffectiveAssertions: AuditTestFinding[];
     emptyTests: AuditTestFinding[];
     assertionlessTests: AuditTestFinding[];
     skippedWithoutReason: AuditTestFinding[];
@@ -83,6 +76,7 @@ const AUDIT_FAIL_CATEGORIES: readonly AuditFailCategory[] = [
   'focused',
   'unawaited',
   'vacuous',
+  'ineffective',
   'empty',
   'no-assertions',
   'skipped',
@@ -92,19 +86,21 @@ const AUDIT_FAIL_CATEGORIES: readonly AuditFailCategory[] = [
   'any',
 ];
 
-const DIFF_FAIL_CATEGORIES: readonly DiffFailCategory[] = [
+const DIFF_CATEGORIES: readonly DiffFindingCategory[] = [
   'focused',
   'newly-skipped',
   'removed',
   'assertions-weakened',
   'vacuous',
   'unawaited',
+  'ineffective',
+  'expected-to-fail',
+  'retries-raised',
   'fixed-waits',
   'empty',
   'no-assertions',
   'uncollected',
   'guardrails',
-  'any',
 ];
 
 function toFinding(framework: Framework, test: TestRecord, detail: string | null = null): AuditTestFinding {
@@ -122,9 +118,11 @@ function toFinding(framework: Framework, test: TestRecord, detail: string | null
 export function buildAuditReport(workspace: WorkspaceInventory, root?: string): AuditReport {
   const collected = new Set<string>();
   const notRunFiles = new Set<string>();
+  const unknownFiles: AuditUncollectedFile[] = [];
   const focusedTests: AuditTestFinding[] = [];
   const unawaitedAssertions: AuditTestFinding[] = [];
   const vacuousAssertions: AuditTestFinding[] = [];
+  const ineffectiveAssertions: AuditTestFinding[] = [];
   const emptyTests: AuditTestFinding[] = [];
   const assertionlessTests: AuditTestFinding[] = [];
   const skippedWithoutReason: AuditTestFinding[] = [];
@@ -159,6 +157,9 @@ export function buildAuditReport(workspace: WorkspaceInventory, root?: string): 
       if (test.vacuousAssertionCount > 0) {
         vacuousAssertions.push(toFinding(inv.framework, test, `${test.vacuousAssertionCount} vacuous`));
       }
+      if (test.ineffectiveAssertionCount > 0) {
+        ineffectiveAssertions.push(toFinding(inv.framework, test, `${test.ineffectiveAssertionCount} can't fail`));
+      }
       if (test.state === 'active' && !test.isTypeTest && !test.isBenchmark) {
         if (test.hasEmptyBody) emptyTests.push(toFinding(inv.framework, test));
         else if (test.assertionCount === 0 && test.hasAssertionCall === false) {
@@ -188,8 +189,11 @@ export function buildAuditReport(workspace: WorkspaceInventory, root?: string): 
 
   for (const filePath of collected) notRunFiles.delete(filePath);
   if (root !== undefined) {
+    const mayRun = unknownSelection(workspace, path.resolve(root));
     for (const candidate of findCandidateTestFiles(path.resolve(root))) {
-      if (!collected.has(candidate)) notRunFiles.add(candidate);
+      if (collected.has(candidate) || notRunFiles.has(candidate)) continue;
+      if (mayRun(candidate)) unknownFiles.push({ relativeFilePath: candidate });
+      else notRunFiles.add(candidate);
     }
   }
 
@@ -203,9 +207,11 @@ export function buildAuditReport(workspace: WorkspaceInventory, root?: string): 
     summary: workspace.summary,
     findings: {
       uncollectedFiles,
+      unknownFiles,
       focusedTests,
       unawaitedAssertions,
       vacuousAssertions,
+      ineffectiveAssertions,
       emptyTests,
       assertionlessTests,
       skippedWithoutReason,
@@ -248,19 +254,18 @@ export function formatAuditText(report: AuditReport, maxPerSection = 10): string
     if (list.length > maxPerSection) lines.push(`  - ...and ${list.length - maxPerSection} more`);
   };
 
-  if (findings.uncollectedFiles.length > 0) {
-    lines.push('', `Uncollected test files on disk (${findings.uncollectedFiles.length}):`);
-    for (const item of findings.uncollectedFiles.slice(0, maxPerSection)) {
-      lines.push(`  - ${item.relativeFilePath}`);
-    }
-    if (findings.uncollectedFiles.length > maxPerSection) {
-      lines.push(`  - ...and ${findings.uncollectedFiles.length - maxPerSection} more`);
-    }
-  }
+  const showFiles = (heading: string, list: readonly AuditUncollectedFile[]) => {
+    if (list.length === 0) return;
+    lines.push('', `${heading} (${list.length}):`);
+    for (const item of list.slice(0, maxPerSection)) lines.push(`  - ${item.relativeFilePath}`);
+    if (list.length > maxPerSection) lines.push(`  - ...and ${list.length - maxPerSection} more`);
+  };
+  showFiles('Uncollected test files on disk', findings.uncollectedFiles);
 
   showFindings('Focused tests (.only)', findings.focusedTests);
   showFindings('Unawaited async assertions', findings.unawaitedAssertions);
   showFindings('Vacuous assertions (always pass)', findings.vacuousAssertions);
+  showFindings("Assertions that can't fail the test", findings.ineffectiveAssertions);
   showFindings('Empty active tests', findings.emptyTests);
   showFindings('Active tests without recognized assertions', findings.assertionlessTests);
   showFindings('Disabled tests without a reason', findings.skippedWithoutReason);
@@ -276,6 +281,8 @@ export function formatAuditText(report: AuditReport, maxPerSection = 10): string
     }
   }
 
+  showFiles("Test files the scan can't tell about, as their config could not be read", findings.unknownFiles);
+
   if (findings.scanErrors.length > 0) {
     lines.push('', `Scanner errors (${findings.scanErrors.length}):`);
     for (const err of findings.scanErrors.slice(0, maxPerSection)) {
@@ -289,6 +296,7 @@ export function formatAuditText(report: AuditReport, maxPerSection = 10): string
     findings.focusedTests.length +
     findings.unawaitedAssertions.length +
     findings.vacuousAssertions.length +
+    findings.ineffectiveAssertions.length +
     findings.emptyTests.length +
     findings.assertionlessTests.length +
     findings.skippedWithoutReason.length +
@@ -332,6 +340,7 @@ export function evaluateAuditFailOn(
     focused: report.findings.focusedTests.length,
     unawaited: report.findings.unawaitedAssertions.length,
     vacuous: report.findings.vacuousAssertions.length,
+    ineffective: report.findings.ineffectiveAssertions.length,
     empty: report.findings.emptyTests.length,
     'no-assertions': report.findings.assertionlessTests.length,
     skipped: report.findings.skippedTests.length,
@@ -344,67 +353,19 @@ export function evaluateAuditFailOn(
   );
 }
 
+/** Checks `--fail-on` categories for a diff, so that a mistake shows before the revisions are scanned. */
+export function parseDiffFailOn(failOn: string | readonly string[]): ReadonlySet<DiffFindingCategory> {
+  const selected = parseCategories(failOn, [...DIFF_CATEGORIES, 'any'], '--fail-on');
+  return selected.has('any') ? new Set(DIFF_CATEGORIES) : (selected as Set<DiffFindingCategory>);
+}
+
 /** Returns the triggered `--fail-on` categories for an `InventoryDiff` or `WorkspaceDiff`. */
 export function evaluateDiffFailOn(
   diff: InventoryDiff | WorkspaceDiff,
   failOn: string | readonly string[],
-): Exclude<DiffFailCategory, 'any'>[] {
-  const selected = parseCategories(failOn, DIFF_FAIL_CATEGORIES, '--fail-on');
-  const checkAll = selected.has('any');
-  const diffs = 'diffs' in diff ? diff.diffs : [diff];
-  let focused = 0;
-  let newlySkipped = 0;
-  let removed = 0;
-  let assertionsWeakened = 0;
-  let vacuous = 0;
-  let unawaited = 0;
-  let fixedWaits = 0;
-  let empty = 0;
-  let noAssertions = 0;
-
-  for (const entry of diffs) {
-    for (const change of entry.changes) {
-      if (change.kinds.includes('removed')) {
-        removed++;
-        continue;
-      }
-      const after = change.after as TestRecord;
-      const before = change.before;
-      if (after.isOnly && !before?.isOnly) focused++;
-      if (change.kinds.includes('newlySkipped')) newlySkipped++;
-      if (change.kinds.includes('assertionsWeakened')) assertionsWeakened++;
-      if (after.vacuousAssertionCount > (before?.vacuousAssertionCount ?? 0)) vacuous++;
-      if (after.unawaitedAssertionCount > (before?.unawaitedAssertionCount ?? 0)) unawaited++;
-      if (
-        after.fixedWaits &&
-        (after.fixedWaits.perTestMs > (before?.fixedWaits?.perTestMs ?? 0) ||
-          (after.fixedWaits.hasNonLiteral && !before?.fixedWaits?.hasNonLiteral))
-      ) {
-        fixedWaits++;
-      }
-      if (!before && after.state === 'active' && !after.isTypeTest && !after.isBenchmark) {
-        if (after.hasEmptyBody) empty++;
-        else if (after.assertionCount === 0 && after.hasAssertionCall === false) noAssertions++;
-      }
-    }
-  }
-
-  const guardrails = diff.guardrails;
-  const uncollected = guardrails.filter((g) => g.kind === 'file-excluded').length;
-  const counts: Record<Exclude<DiffFailCategory, 'any'>, number> = {
-    focused,
-    'newly-skipped': newlySkipped,
-    removed,
-    'assertions-weakened': assertionsWeakened,
-    vacuous,
-    unawaited,
-    'fixed-waits': fixedWaits,
-    empty,
-    'no-assertions': noAssertions,
-    uncollected,
-    guardrails: guardrails.length,
-  };
-  return (Object.keys(counts) as Exclude<DiffFailCategory, 'any'>[]).filter(
-    (category) => (checkAll || selected.has(category)) && counts[category] > 0,
-  );
+  options: DiffFindingsOptions = {},
+): DiffFindingCategory[] {
+  const selected = parseDiffFailOn(failOn);
+  const found = new Set(diffFindings(diff, options).map((finding) => finding.category));
+  return DIFF_CATEGORIES.filter((category) => selected.has(category) && found.has(category));
 }

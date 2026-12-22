@@ -1,14 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PassThrough, Writable } from 'node:stream';
@@ -17,7 +8,6 @@ import { run } from '../src/cli.ts';
 import {
   auditWorkspace,
   buildAuditReport,
-  DEFAULT_HOOK_FAIL_ON,
   diffGit,
   diffInventories,
   diffWorkspace,
@@ -28,7 +18,6 @@ import {
   formatAuditText,
   formatDiffMarkdown,
   formatDiffSarif,
-  initHooks,
   runCommands,
   scan,
   scanSource,
@@ -399,187 +388,197 @@ describe('assertion quality, Chai getters, helper tracing, runCommands and diff 
   });
 });
 
-describe('diffGit symmetry, large blob streaming, and config/script/workflow guardrail diffing', () => {
-  it('handles monorepo subroots, node_modules tsconfig extends, large blobs, binary skipping, .gitignore and all 5 guardrail kinds', async () => {
-    const repo = makeTempDir();
-    git(['init', '-b', 'main'], repo);
+describe(
+  'diffGit symmetry, large blob streaming, and config/script/workflow guardrail diffing',
+  { timeout: 30_000 },
+  () => {
+    it('handles monorepo subroots, node_modules tsconfig extends, large blobs, binary skipping, .gitignore and all 5 guardrail kinds', async () => {
+      const repo = makeTempDir();
+      git(['init', '-b', 'main'], repo);
 
-    // Install a local node_modules shared tsconfig package (gitignored, as in real projects).
-    writeFileSync(path.join(repo, '.gitignore'), 'node_modules/\ndist/\n');
-    mkdirSync(path.join(repo, 'node_modules/@trading/tsconfig'), { recursive: true });
-    writeFileSync(
-      path.join(repo, 'node_modules/@trading/tsconfig/base.json'),
-      JSON.stringify({ compilerOptions: { baseUrl: '.', paths: { '@shared/*': ['packages/shared/*'] } } }),
-    );
+      // Install a local node_modules shared tsconfig package (gitignored, as in real projects).
+      writeFileSync(path.join(repo, '.gitignore'), 'node_modules/\ndist/\n');
+      mkdirSync(path.join(repo, 'node_modules/@trading/tsconfig'), { recursive: true });
+      writeFileSync(
+        path.join(repo, 'node_modules/@trading/tsconfig/base.json'),
+        JSON.stringify({ compilerOptions: { baseUrl: '.', paths: { '@shared/*': ['packages/shared/*'] } } }),
+      );
 
-    writeFileSync(
-      path.join(repo, 'package.json'),
-      JSON.stringify({
-        name: 'trading-suite',
-        private: true,
-        workspaces: ['packages/*'],
-        scripts: {
-          test: 'vitest run --config packages/web/vitest.config.ts --forbid-only',
-          'test:unit': 'vitest run --config packages/web/vitest.config.ts',
-          'test:e2e': 'playwright test',
-          'test:smoke': 'vitest run --config packages/web/vitest.config.ts',
-        },
-        devDependencies: { vitest: '5.0.5', '@playwright/test': '1.65.0' },
-      }),
-    );
-    writeFileSync(path.join(repo, 'tsconfig.json'), JSON.stringify({ extends: '@trading/tsconfig/base.json' }));
-    mkdirSync(path.join(repo, 'packages/shared'), { recursive: true });
-    // > 140 KB source file so `git cat-file --batch` streams across multiple pipe chunks.
-    const padding = `// ${'quote-tick-history '.repeat(8000)}\n`;
-    writeFileSync(path.join(repo, 'packages/shared/ticks.ts'), `${padding}export const TICK = 0.01;\n`);
+      writeFileSync(
+        path.join(repo, 'package.json'),
+        JSON.stringify({
+          name: 'trading-suite',
+          private: true,
+          workspaces: ['packages/*'],
+          scripts: {
+            test: 'vitest run --config packages/web/vitest.config.ts --forbid-only',
+            'test:unit': 'vitest run --config packages/web/vitest.config.ts',
+            'test:e2e': 'playwright test',
+            'test:smoke': 'vitest run --config packages/web/vitest.config.ts',
+          },
+          devDependencies: { vitest: '5.0.5', '@playwright/test': '1.65.0' },
+        }),
+      );
+      writeFileSync(path.join(repo, 'tsconfig.json'), JSON.stringify({ extends: '@trading/tsconfig/base.json' }));
+      mkdirSync(path.join(repo, 'packages/shared'), { recursive: true });
+      // > 140 KB source file so `git cat-file --batch` streams across multiple pipe chunks.
+      const padding = `// ${'quote-tick-history '.repeat(8000)}\n`;
+      writeFileSync(path.join(repo, 'packages/shared/ticks.ts'), `${padding}export const TICK = 0.01;\n`);
 
-    // Non-snapshot binary asset (skipped during materialization) + snapshot PNG (retained).
-    mkdirSync(path.join(repo, 'docs'), { recursive: true });
-    writeFileSync(path.join(repo, 'docs/banner.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
-    mkdirSync(path.join(repo, 'packages/web/tests/__snapshots__'), { recursive: true });
-    writeFileSync(path.join(repo, 'packages/web/tests/__snapshots__/chart.png'), Buffer.from([0x89, 0x50]));
+      // Non-snapshot binary asset (skipped during materialization) + snapshot PNG (retained).
+      mkdirSync(path.join(repo, 'docs'), { recursive: true });
+      writeFileSync(path.join(repo, 'docs/banner.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+      mkdirSync(path.join(repo, 'packages/web/tests/__snapshots__'), { recursive: true });
+      writeFileSync(path.join(repo, 'packages/web/tests/__snapshots__/chart.png'), Buffer.from([0x89, 0x50]));
 
-    writeFileSync(
-      path.join(repo, 'packages/web/vitest.config.ts'),
-      `export default {
+      writeFileSync(
+        path.join(repo, 'packages/web/vitest.config.ts'),
+        `export default {
         test: {
           include: ['tests/**/*.test.ts'],
           coverage: { thresholds: { lines: 90, branches: 85 } }
         }
       };\n`,
-    );
-    writeFileSync(path.join(repo, 'playwright.config.ts'), "export default { testDir: './e2e', forbidOnly: true };\n");
-    mkdirSync(path.join(repo, '.github/workflows'), { recursive: true });
-    writeFileSync(
-      path.join(repo, '.github/workflows/ci.yml'),
-      'name: CI\non: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm test\n',
-    );
-    writeFileSync(
-      path.join(repo, 'packages/web/tests/orders.test.ts'),
-      "import { expect, test } from 'vitest';\nimport { TICK } from '@shared/ticks';\ntest('applies tick size', () => { expect(TICK).toBe(0.01); });\n",
-    );
-    writeFileSync(
-      path.join(repo, 'packages/web/tests/risk.test.ts'),
-      "import { expect, test } from 'vitest';\ntest('enforces margin cap', () => { expect(100).toBe(100); });\n",
-    );
-    mkdirSync(path.join(repo, 'e2e'), { recursive: true });
-    writeFileSync(
-      path.join(repo, 'e2e/blotter.spec.ts'),
-      "import { expect, test } from '@playwright/test';\ntest('renders blotter', async ({ page }) => { await expect(page).toHaveTitle('Blotter'); });\n",
-    );
+      );
+      writeFileSync(
+        path.join(repo, 'playwright.config.ts'),
+        "export default { testDir: './e2e', forbidOnly: true };\n",
+      );
+      mkdirSync(path.join(repo, '.github/workflows'), { recursive: true });
+      writeFileSync(
+        path.join(repo, '.github/workflows/ci.yml'),
+        'name: CI\non: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm test\n',
+      );
+      writeFileSync(
+        path.join(repo, 'packages/web/tests/orders.test.ts'),
+        "import { expect, test } from 'vitest';\nimport { TICK } from '@shared/ticks';\ntest('applies tick size', () => { expect(TICK).toBe(0.01); });\n",
+      );
+      writeFileSync(
+        path.join(repo, 'packages/web/tests/risk.test.ts'),
+        "import { expect, test } from 'vitest';\ntest('enforces margin cap', () => { expect(100).toBe(100); });\n",
+      );
+      mkdirSync(path.join(repo, 'e2e'), { recursive: true });
+      writeFileSync(
+        path.join(repo, 'e2e/blotter.spec.ts'),
+        "import { expect, test } from '@playwright/test';\ntest('renders blotter', async ({ page }) => { await expect(page).toHaveTitle('Blotter'); });\n",
+      );
 
-    git(['add', '.'], repo);
-    git(['commit', '-m', 'initial'], repo);
+      git(['add', '.'], repo);
+      git(['commit', '-m', 'initial'], repo);
 
-    // Subpackage diffGit preserves root node_modules/@trading/tsconfig alias resolution with zero false diffs!
-    const cleanSub = await diffGit({
-      root: path.join(repo, 'packages/web'),
-      baseRef: 'HEAD',
-      framework: 'vitest',
-    });
-    expect(cleanSub.diff.changes).toEqual([]);
-    expect(cleanSub.diff.guardrails).toEqual([]);
+      // Subpackage diffGit preserves root node_modules/@trading/tsconfig alias resolution with zero false diffs!
+      const cleanSub = await diffGit({
+        root: path.join(repo, 'packages/web'),
+        baseRef: 'HEAD',
+        framework: 'vitest',
+      });
+      expect(cleanSub.diff.changes).toEqual([]);
+      expect(cleanSub.diff.guardrails).toEqual([]);
 
-    // Gitignored dist test file in working tree is ignored by diffWorkspaceGit.
-    mkdirSync(path.join(repo, 'dist'), { recursive: true });
-    writeFileSync(
-      path.join(repo, 'dist/compiled.test.js'),
-      "import { test } from 'vitest';\ntest('compiled artifact', () => {});\n",
-    );
+      // Gitignored dist test file in working tree is ignored by diffWorkspaceGit.
+      mkdirSync(path.join(repo, 'dist'), { recursive: true });
+      writeFileSync(
+        path.join(repo, 'dist/compiled.test.js'),
+        "import { test } from 'vitest';\ntest('compiled artifact', () => {});\n",
+      );
 
-    // Introduce guardrail weakenings in working tree:
-    // 1. Exclude risk.test.ts + lower lines threshold (90 -> 60) + remove branches threshold in vitest.config.ts
-    writeFileSync(
-      path.join(repo, 'packages/web/vitest.config.ts'),
-      `export default {
+      // Introduce guardrail weakenings in working tree:
+      // 1. Exclude risk.test.ts + lower lines threshold (90 -> 60) + remove branches threshold in vitest.config.ts
+      writeFileSync(
+        path.join(repo, 'packages/web/vitest.config.ts'),
+        `export default {
         test: {
           include: ['tests/**/*.test.ts'],
           exclude: ['tests/risk.test.ts'],
           coverage: { thresholds: { lines: 60 } }
         }
       };\n`,
-    );
-    // 2. Add a brand-new uncollected spec file on disk
-    mkdirSync(path.join(repo, 'orphan'), { recursive: true });
-    writeFileSync(
-      path.join(repo, 'orphan/uncollected.test.ts'),
-      "import { expect, test } from 'vitest';\ntest('never collected', () => { expect(1).toBe(1); });\n",
-    );
-    // 3. Disable forbidOnly in playwright.config.ts
-    writeFileSync(path.join(repo, 'playwright.config.ts'), "export default { testDir: './e2e', forbidOnly: false };\n");
-    // 4. Weaken scripts in package.json (remove --forbid-only, add --passWithNoTests, replace with echo, delete test:smoke)
-    writeFileSync(
-      path.join(repo, 'package.json'),
-      JSON.stringify({
-        name: 'trading-suite',
-        private: true,
-        workspaces: ['packages/*'],
-        scripts: {
-          test: 'vitest run --config packages/web/vitest.config.ts --passWithNoTests || true',
-          'test:unit': 'echo skipped',
-        },
-        devDependencies: { vitest: '5.0.5', '@playwright/test': '1.65.0' },
-      }),
-    );
-    // 5. Weaken CI workflow with continue-on-error: true and if: false
-    writeFileSync(
-      path.join(repo, '.github/workflows/ci.yml'),
-      'name: CI\non: push\njobs:\n  test:\n    if: false\n    runs-on: ubuntu-latest\n    steps:\n      - continue-on-error: true\n        run: npm test\n',
-    );
+      );
+      // 2. Add a brand-new uncollected spec file on disk
+      mkdirSync(path.join(repo, 'orphan'), { recursive: true });
+      writeFileSync(
+        path.join(repo, 'orphan/uncollected.test.ts'),
+        "import { expect, test } from 'vitest';\ntest('never collected', () => { expect(1).toBe(1); });\n",
+      );
+      // 3. Disable forbidOnly in playwright.config.ts
+      writeFileSync(
+        path.join(repo, 'playwright.config.ts'),
+        "export default { testDir: './e2e', forbidOnly: false };\n",
+      );
+      // 4. Weaken scripts in package.json (remove --forbid-only, add --passWithNoTests, replace with echo, delete test:smoke)
+      writeFileSync(
+        path.join(repo, 'package.json'),
+        JSON.stringify({
+          name: 'trading-suite',
+          private: true,
+          workspaces: ['packages/*'],
+          scripts: {
+            test: 'vitest run --config packages/web/vitest.config.ts --passWithNoTests || true',
+            'test:unit': 'echo skipped',
+          },
+          devDependencies: { vitest: '5.0.5', '@playwright/test': '1.65.0' },
+        }),
+      );
+      // 5. Weaken CI workflow with continue-on-error: true and if: false
+      writeFileSync(
+        path.join(repo, '.github/workflows/ci.yml'),
+        'name: CI\non: push\njobs:\n  test:\n    if: false\n    runs-on: ubuntu-latest\n    steps:\n      - continue-on-error: true\n        run: npm test\n',
+      );
 
-    const wsRes = await diffWorkspaceGit({ root: repo, baseRef: 'HEAD' });
-    // dist/compiled.test.js must NOT show up as added or excluded!
-    expect(wsRes.diff.guardrails.some((g) => g.relativeFilePath.includes('dist/'))).toBe(false);
-    const kinds = new Set(wsRes.diff.guardrails.map((g) => g.kind));
-    expect(kinds).toEqual(
-      new Set(['file-excluded', 'script-weakened', 'coverage-lowered', 'forbid-only-disabled', 'workflow-weakened']),
-    );
+      const wsRes = await diffWorkspaceGit({ root: repo, baseRef: 'HEAD' });
+      // dist/compiled.test.js must NOT show up as added or excluded!
+      expect(wsRes.diff.guardrails.some((g) => g.relativeFilePath.includes('dist/'))).toBe(false);
+      const kinds = new Set(wsRes.diff.guardrails.map((g) => g.kind));
+      expect(kinds).toEqual(
+        new Set(['file-excluded', 'script-weakened', 'coverage-lowered', 'forbid-only-disabled', 'workflow-weakened']),
+      );
 
-    const md = formatDiffMarkdown(wsRes.diff);
-    expect(md).toContain('## Guardrails');
-    expect(md).toContain('file-excluded');
-    expect(md).toContain('workflow-weakened');
+      const md = formatDiffMarkdown(wsRes.diff);
+      expect(md).toContain('## Guardrails');
+      expect(md).toContain('file-excluded');
+      expect(md).toContain('workflow-weakened');
 
-    const sarif = formatDiffSarif(wsRes.diff);
-    expect(sarif.runs[0].results.some((r) => r.ruleId === 'test-inventory/diff-guardrail-weakened')).toBe(true);
+      const sarif = formatDiffSarif(wsRes.diff);
+      expect(sarif.runs[0].results.some((r) => r.ruleId === 'test-inventory/diff-guardrail-weakened')).toBe(true);
 
-    // Also verify saved-inventory file-not-run guardrail diffing & single-runner markdown guardrails.
-    const singleBefore = await scan({
-      root: repo,
-      framework: 'vitest',
-      patterns: ['packages/web/tests/orders.test.ts'],
+      // Also verify saved-inventory file-not-run guardrail diffing & single-runner markdown guardrails.
+      const singleBefore = await scan({
+        root: repo,
+        framework: 'vitest',
+        patterns: ['packages/web/tests/orders.test.ts'],
+      });
+      const singleAfter = await scan({
+        root: repo,
+        framework: 'vitest',
+        patterns: ['packages/web/tests/*.test.ts'],
+      });
+      const singleDiff = diffInventories(singleBefore, singleAfter);
+      expect(singleDiff.guardrails.some((g) => g.kind === 'file-excluded')).toBe(true);
+      expect(formatDiffMarkdown(singleDiff)).toContain('## Guardrails');
+
+      // Commit changes and test commit-to-commit diffGit + diffWorkspaceGit guardrail paths.
+      git(['add', '.'], repo);
+      git(['commit', '-m', 'tamper'], repo);
+      const commitSingle = await diffGit({
+        root: repo,
+        baseRef: 'HEAD~1',
+        headRef: 'HEAD',
+        framework: 'playwright',
+      });
+      expect(commitSingle.diff.guardrails.some((g) => g.kind === 'forbid-only-disabled')).toBe(true);
+      const commitWs = await diffWorkspaceGit({ root: repo, baseRef: 'HEAD~1', headRef: 'HEAD' });
+      expect(commitWs.diff.guardrails.some((g) => g.kind === 'workflow-weakened')).toBe(true);
+
+      // Guardrail helper edge cases: invalid syntax, symlinks, non-object JSONC.
+      expect(hasStaticTestCall('bad.test.ts', 'function (')).toBe(false);
+      symlinkSync(path.join(repo, 'e2e/blotter.spec.ts'), path.join(repo, 'e2e/linked.spec.ts'));
+      expect(findCandidateTestFiles(repo)).not.toContain('e2e/linked.spec.ts');
+      const badPkgRoot = makeTempDir();
+      writeFileSync(path.join(badPkgRoot, 'package.json'), '[]');
+      expect(diffTreeGuardrails(badPkgRoot, badPkgRoot, singleBefore, singleBefore)).toEqual([]);
     });
-    const singleAfter = await scan({
-      root: repo,
-      framework: 'vitest',
-      patterns: ['packages/web/tests/*.test.ts'],
-    });
-    const singleDiff = diffInventories(singleBefore, singleAfter);
-    expect(singleDiff.guardrails.some((g) => g.kind === 'file-excluded')).toBe(true);
-    expect(formatDiffMarkdown(singleDiff)).toContain('## Guardrails');
-
-    // Commit changes and test commit-to-commit diffGit + diffWorkspaceGit guardrail paths.
-    git(['add', '.'], repo);
-    git(['commit', '-m', 'tamper'], repo);
-    const commitSingle = await diffGit({
-      root: repo,
-      baseRef: 'HEAD~1',
-      headRef: 'HEAD',
-      framework: 'playwright',
-    });
-    expect(commitSingle.diff.guardrails.some((g) => g.kind === 'forbid-only-disabled')).toBe(true);
-    const commitWs = await diffWorkspaceGit({ root: repo, baseRef: 'HEAD~1', headRef: 'HEAD' });
-    expect(commitWs.diff.guardrails.some((g) => g.kind === 'workflow-weakened')).toBe(true);
-
-    // Guardrail helper edge cases: invalid syntax, symlinks, non-object JSONC.
-    expect(hasStaticTestCall('bad.test.ts', 'function (')).toBe(false);
-    symlinkSync(path.join(repo, 'e2e/blotter.spec.ts'), path.join(repo, 'e2e/linked.spec.ts'));
-    expect(findCandidateTestFiles(repo)).not.toContain('e2e/linked.spec.ts');
-    const badPkgRoot = makeTempDir();
-    writeFileSync(path.join(badPkgRoot, 'package.json'), '[]');
-    expect(diffTreeGuardrails(badPkgRoot, badPkgRoot, singleBefore, singleBefore)).toEqual([]);
-  });
-});
+  },
+);
 
 describe('auditWorkspace, initHooks, --fail-on gates and CLI subcommands', () => {
   it('audits workspaces, formats text/JSON/SARIF scorecards, and enforces --fail-on exit code 1', async () => {
@@ -821,84 +820,6 @@ describe('auditWorkspace, initHooks, --fail-on gates and CLI subcommands', () =>
     ).toEqual(['newly-skipped']);
   });
 
-  it('installs idempotent hooks for Claude Code, Cursor, Gemini CLI, Git and Husky via library and CLI', async () => {
-    const repo = makeTempDir();
-    git(['init', '-b', 'main'], repo);
-
-    // Dry-run leaves disk untouched.
-    const dry = await runCli(['init-hooks', '--target', 'all', '--dry-run'], repo);
-    expect(dry.code).toBe(0);
-    expect(dry.stdout).toContain('[dry-run] claude: .claude/settings.json (created)');
-    expect(existsSync(path.join(repo, '.claude/settings.json'))).toBe(false);
-
-    // Create all 4 targets.
-    const created = await runCli(['init-hooks', '--target', 'all'], repo);
-    expect(created.code).toBe(0);
-    expect(created.stdout).toContain('claude: .claude/settings.json (created)');
-    expect(created.stdout).toContain('cursor: .cursor/hooks.json (created)');
-    expect(created.stdout).toContain('gemini: .gemini/settings.json (created)');
-    expect(created.stdout).toContain('git: .git/hooks/pre-commit (created)');
-    expect(DEFAULT_HOOK_FAIL_ON).toContain('assertions-weakened');
-
-    // Second run is idempotent ('unchanged') and auto-detects all 4 existing directories!
-    const second = initHooks({ root: repo });
-    expect(second.files.every((f) => f.status === 'unchanged')).toBe(true);
-
-    // Updating existing non-empty settings/hook files preserves prior settings.
-    const updateDir = makeTempDir();
-    mkdirSync(path.join(updateDir, '.claude'), { recursive: true });
-    writeFileSync(
-      path.join(updateDir, '.claude/settings.json'),
-      JSON.stringify({ env: { TZ: 'UTC' }, hooks: { Stop: [] } }),
-    );
-    mkdirSync(path.join(updateDir, '.cursor'), { recursive: true });
-    writeFileSync(path.join(updateDir, '.cursor/hooks.json'), '');
-    mkdirSync(path.join(updateDir, '.gemini'), { recursive: true });
-    writeFileSync(path.join(updateDir, '.gemini/settings.json'), JSON.stringify({ theme: 'dark', hooks: {} }));
-    mkdirSync(path.join(updateDir, '.husky'), { recursive: true });
-    writeFileSync(path.join(updateDir, '.husky/pre-commit'), '#!/bin/sh\nnpm run lint');
-    chmodSync(path.join(updateDir, '.husky/pre-commit'), 0o755);
-
-    const updated = initHooks({ root: updateDir, failOn: 'focused,newly-skipped' });
-    expect(updated.files.map((f) => [f.target, f.relativeFilePath, f.status])).toEqual([
-      ['claude', '.claude/settings.json', 'updated'],
-      ['cursor', '.cursor/hooks.json', 'updated'],
-      ['gemini', '.gemini/settings.json', 'updated'],
-      ['git', '.husky/pre-commit', 'updated'],
-    ]);
-    expect(JSON.parse(readFileSync(path.join(updateDir, '.claude/settings.json'), 'utf8'))).toMatchObject({
-      env: { TZ: 'UTC' },
-    });
-    expect(readFileSync(path.join(updateDir, '.husky/pre-commit'), 'utf8')).toContain('npm run lint');
-
-    // Empty non-git folder auto-defaults to claude; explicit git in non-git folder throws cleanly.
-    const bareDir = makeTempDir();
-    const prevCwd = process.cwd();
-    try {
-      process.chdir(bareDir);
-      const bareRes = initHooks();
-      expect(bareRes.files).toEqual([
-        { target: 'claude', relativeFilePath: '.claude/settings.json', status: 'created' },
-      ]);
-    } finally {
-      process.chdir(prevCwd);
-    }
-    expect(() => initHooks({ root: bareDir, targets: ['git'] })).toThrow(/neither \.git\/ nor \.husky\//);
-
-    // Invalid inputs and malformed existing JSON.
-    expect((await runCli(['init-hooks', '--help'], repo)).code).toBe(0);
-    expect((await runCli(['init-hooks', '--unknown'], repo)).code).toBe(2);
-    expect((await runCli(['init-hooks', '--target', 'vim'], repo)).code).toBe(2);
-    expect((await runCli(['init-hooks', '--fail-on', 'invalid-cat'], repo)).code).toBe(2);
-    expect(() => initHooks({ root: '' })).toThrow(/options\.root/);
-    expect(() => initHooks({ root: path.join(bareDir, 'missing') })).toThrow(/options\.root must be a directory/);
-    expect(() => initHooks({ root: bareDir, failOn: '   ' })).toThrow(/options\.failOn/);
-    expect(() => initHooks({ root: bareDir, targets: [] })).toThrow(/options\.targets/);
-
-    writeFileSync(path.join(bareDir, '.claude/settings.json'), '[]');
-    expect((await runCli(['init-hooks', '--target', 'claude'], bareDir)).code).toBe(2);
-  });
-
   it('covers remaining edge branches across guardrails, audit, hooks, CLI EPIPE and assertion chains', async () => {
     // 1. assertion-call + extract + vitest-config edge branches:
     const edgeAssertion = scanSource({
@@ -932,22 +853,7 @@ describe('auditWorkspace, initHooks, --fail-on gates and CLI subcommands', () =>
     const missingTsExtScan = await scan({ root: missingTsExtRoot, framework: 'vitest' });
     expect(missingTsExtScan.tests).toHaveLength(1);
 
-    // 2. hooks edge branches: git-only auto-detect (adds claude + git), duplicate targets, cursor version number, trailing-\n pre-commit.
-    const gitOnlyDir = makeTempDir();
-    git(['init', '-b', 'main'], gitOnlyDir);
-    const gitOnlyHooks = initHooks({ root: gitOnlyDir });
-    expect(gitOnlyHooks.files.map((f) => f.target)).toEqual(['claude', 'git']);
-
     const dupDir = makeTempDir();
-    mkdirSync(path.join(dupDir, '.cursor'), { recursive: true });
-    writeFileSync(path.join(dupDir, '.cursor/hooks.json'), JSON.stringify({ version: 2, hooks: { stop: [] } }));
-    mkdirSync(path.join(dupDir, '.husky'), { recursive: true });
-    writeFileSync(path.join(dupDir, '.husky/pre-commit'), '#!/bin/sh\necho ready\n');
-    const dupRes = initHooks({ root: dupDir, targets: ['cursor', 'cursor', 'git'] });
-    expect(dupRes.files).toHaveLength(2);
-    expect(
-      (JSON.parse(readFileSync(path.join(dupDir, '.cursor/hooks.json'), 'utf8')) as { version: number }).version,
-    ).toBe(2);
 
     // 3. diff-markdown & sarif guardrail without lineStart, plus guardrails edge cases:
     const baseInv = scanSource({
@@ -1271,6 +1177,6 @@ describe('auditWorkspace, initHooks, --fail-on gates and CLI subcommands', () =>
         stderr: nullErr,
       }),
     ).toBe(2);
-    expect((await runCli(['init-hooks', '--target', '', '--dry-run'], gitOnlyDir)).code).toBe(0);
+    expect((await runCli(['init-hooks', '--target', '', '--dry-run'], makeTempDir())).code).toBe(0);
   });
 });

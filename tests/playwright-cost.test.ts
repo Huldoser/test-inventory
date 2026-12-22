@@ -146,3 +146,43 @@ test.describe('after hours', () => {
     [30, true],
   ]);
 });
+
+it('counts the waits of a helper the same however often and from wherever it is called', () => {
+  // Twenty helpers, each calling the next, which is deeper than a call is followed.
+  const chain = Array.from(
+    { length: 20 },
+    (_, index) =>
+      `const step${index} = (page) => { page.waitForTimeout(1); ${index < 19 ? `step${index + 1}(page);` : ''} };`,
+  );
+  const waits = (tests: string) =>
+    scanSource({
+      framework: 'playwright',
+      relativeFilePath: 'quotes.spec.ts',
+      code: `import { test } from '@playwright/test';
+${chain.join('\n')}
+const settle = (page) => { page.waitForTimeout(100); step15(page); };
+const open = (page) => { page.waitForTimeout(1000); step1(page); };
+const close = (page) => { page.waitForTimeout(2000); step1(page); };
+const buy = (page) => { page.waitForTimeout(3); sell(page); };
+const sell = (page) => { page.waitForTimeout(5); buy(page); };
+${tests}`,
+    }).tests.map((item) => [item.fixedWaits?.perTestMs, item.fixedWaits?.traversalLimited]);
+  const bodies: [string, number, boolean][] = [
+    ['step0(page);', 15, true],
+    ['step5(page);', 15, false],
+    ['step15(page);', 5, false],
+    ['settle(page);', 105, false],
+    ['open(page);', 1014, true],
+    ['open(page); step1(page);', 1029, true],
+    ['open(page); close(page);', 3028, true],
+    ['buy(page);', 8, true],
+    ['sell(page);', 8, true],
+    ['step10(page); step0(page);', 25, true],
+  ];
+  const written = [...bodies, ...bodies.toReversed()];
+  const expected = written.map(([, ms, limited]) => [ms, limited]);
+  const alone = written.map(([body]) => waits(`test('trades', async ({ page }) => { ${body} });`)[0]);
+  expect(alone).toEqual(expected);
+  const together = written.map(([body], index) => `test('trades ${index}', async ({ page }) => { ${body} });`);
+  expect(waits(together.join('\n'))).toEqual(expected);
+});

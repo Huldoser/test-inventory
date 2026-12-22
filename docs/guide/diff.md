@@ -24,21 +24,23 @@ test-inventory diff --git origin/main --format markdown
 # Compare every detected runner in a multi-runner workspace
 test-inventory diff --git origin/main --all --format markdown
 
+# Compare the last commit against what is staged, as a pre-commit hook does
+test-inventory diff --git HEAD --staged --all --format markdown
+
 # Compare two commits and write SARIF 2.1.0 findings
 test-inventory diff --git v1.0.0 HEAD --format sarif --output test-diff.sarif
 ```
 
 `--git` reads the committed tree via `git ls-tree` and `git cat-file --batch` into a temporary directory outside the
-project (skipping symlinks and submodules) and deletes it when done. It accepts scan options such as `--all`, `--pattern`,
-`--framework`, `--root`, `--ignore`, `--expand-cases`, `--test-package` and `--assertion-helper`. Saved `--all`
+project (skipping symlinks and submodules) and deletes it when done. `--staged` reads the staged files the same way, so
+changes that aren't staged play no part. It accepts scan options such as `--all`, `--pattern`, `--framework`, `--root`, `--ignore`, `--expand-cases`, `--test-package` and `--assertion-helper`. Saved `--all`
 workspace scans can also be compared directly with `test-inventory diff base-workspace.json head-workspace.json`.
 
 Use the same framework, root, patterns, filters and `--expand-cases` setting for both scans.
 Save the scans before changing revisions. Do not use `--fields` or `--format jsonl`: the diff needs complete records.
 Exit code `0` means the comparison finished without triggered `--fail-on` gates; `1` means `--fail-on` matched at least
-one finding (`focused`, `newly-skipped`, `removed`, `assertions-weakened`, `vacuous`, `unawaited`, `fixed-waits`,
-`empty`, `no-assertions`, `uncollected`, `guardrails` or `any`); `2` means an invalid argument, unreadable input or
-output, or invalid inventory.
+one [finding](#findings-that-can-hide-a-failure); `2` means an invalid argument, unreadable input or output, or invalid
+inventory.
 
 ## Example: a renamed test gains a skip
 
@@ -68,15 +70,15 @@ body edit in the same change can therefore appear as an addition and removal. `m
 `after` records, and `changedFields`. An addition has `before: null`, a removal `after: null`; both have `match: null`.
 The list sorts by the current file, full name and id, using the previous record for removals.
 
-| Kind                                 | Meaning                                                                                                                                                                                                                                                                                                    |
-| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `added`, `removed`                   | No matching record on the other side.                                                                                                                                                                                                                                                                      |
-| `moved`, `renamed`                   | A matched test changed file, or changed title or suite path.                                                                                                                                                                                                                                               |
-| `bodyChanged`, `dependenciesChanged` | The corresponding hash changed, or the test reaches a different group of module patterns. Plain string literal title renames leave `dependencyHash` unchanged; dynamic or imported title expressions remain tracked.                                                                                       |
-| `newlySkipped`, `reEnabled`          | Active or expected-to-fail became skip, fixme or todo, or the reverse. Conditions remain in the records; this does not prove the condition held.                                                                                                                                                           |
-| `stateChanged`, `tagsChanged`        | The declared state or the set of tags changed.                                                                                                                                                                                                                                                             |
-| `assertionsWeakened`                 | The test lost all recognized assertions, lost half or more of its specific assertions, introduced an unawaited async assertion, gained a vacuous assertion (including bare `expect(x)` without a matcher), or replaced specific assertions with weak assertions such as `toBeDefined()` or `assert.ok(x)`. |
-| `metadataChanged`                    | Other metadata changed, such as timeout, retries, focus, reasons, conditions or assertion counts. Assertion-call presence is compared when both scans can determine it.                                                                                                                                    |
+| Kind                                 | Meaning                                                                                                                                                                                                                                                                                                                                         |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `added`, `removed`                   | No matching record on the other side.                                                                                                                                                                                                                                                                                                           |
+| `moved`, `renamed`                   | A matched test changed file, or changed title or suite path.                                                                                                                                                                                                                                                                                    |
+| `bodyChanged`, `dependenciesChanged` | The corresponding hash changed, or the test reaches a different group of module patterns. Plain string literal title renames leave `dependencyHash` unchanged; dynamic or imported title expressions remain tracked.                                                                                                                            |
+| `newlySkipped`, `reEnabled`          | Active or expected-to-fail became skip, fixme or todo, or the reverse. Conditions remain in the records; this does not prove the condition held.                                                                                                                                                                                                |
+| `stateChanged`, `tagsChanged`        | The declared state or the set of tags changed.                                                                                                                                                                                                                                                                                                  |
+| `assertionsWeakened`                 | The test checks less than before: it lost a specific assertion that no other test of its file took over, or gained a vacuous, unawaited or [ineffective](/reference/output) one. Replacing several assertions by one that checks a whole value, such as `toEqual()`, by a loop or by a helper doesn't count, nor does a changed expected value. |
+| `metadataChanged`                    | Other metadata changed, such as timeout, retries, focus, reasons, conditions or assertion counts. Assertion-call presence is compared when both scans can determine it.                                                                                                                                                                         |
 
 A conditional skip state becoming unconditional also counts as `newlySkipped`. The reverse counts as `reEnabled`.
 
@@ -95,21 +97,49 @@ When `--git` scans git trees directly, it inspects candidate test files on disk,
 coverage thresholds, `forbidOnly` settings and `.github/workflows/*.yml` files so tests quietly hidden via config or
 script edits are surfaced alongside test-record diffs.
 
+## Findings that can hide a failure
+
+`--fail-on` takes these categories, separated by commas, or `any` for all of them:
+
+| Category              | What it finds                                                                                               |
+| --------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `focused`             | A test newly marked `.only`.                                                                                |
+| `newly-skipped`       | A test that became skip, fixme or todo.                                                                     |
+| `removed`             | A test that is gone, when no other test checks what it did.                                                 |
+| `assertions-weakened` | The `assertionsWeakened` kind above.                                                                        |
+| `vacuous`             | A new assertion that always passes.                                                                         |
+| `unawaited`           | A new async assertion without `await`.                                                                      |
+| `ineffective`         | A new assertion that can't fail its test, such as one after a `return` or in a `try` with an empty `catch`. |
+| `expected-to-fail`    | A test newly marked `test.fail()` or `test.fails()`.                                                        |
+| `retries-raised`      | More retries for an existing test, from its options or the config.                                          |
+| `fixed-waits`         | A new or longer fixed wait.                                                                                 |
+| `empty`               | A new test with an empty body.                                                                              |
+| `no-assertions`       | A new test without assertions.                                                                              |
+| `uncollected`         | A test file no runner config collects any more.                                                             |
+| `guardrails`          | Every entry of `guardrails`, uncollected files included.                                                    |
+
+A removed test isn't a finding when it was already disabled, when its assertions or a test with its title are now in
+another test, when a table or loop took its place, when the file checks as much as before, or when code it depends on was
+deleted with it. `changes` and `summary.removed` still list every removal.
+
+A diff can't tell whether a changed expected value or a new mock is right, as that depends on what the code should do.
+Review those yourself.
+
 ## Hash compatibility and incomplete scans
 
-Hashes are comparable across releases within the same canonical hash epoch (`0.18.0` and newer compatible `x.y.z`
-releases). Across incompatible hash epochs (or pre-`0.18.0` versions), the diff still
+Hashes are comparable across releases within the same canonical hash epoch: `0.20.0` and newer `x.y.z` releases, or
+`0.18.0` to `0.19.0`. Across epochs, the diff still
 matches ids and compares state, tags and other metadata, but disables hash comparisons and rename matching, sets
 `hashesComparable: false`, and adds a warning.
 
 A scan with errors adds a warning: missing tests can look like additions or removals. An unreadable or partial scan
 cannot establish that a test was deleted. Inventories from different frameworks, with duplicate test ids, or not
-matching the complete schema v1 format are refused. Complete records saved before `dependencyGlobs` was added are read with an empty list. Older scans without `fixedWaits` or project `recording` read those fields as null, and older scans without `assertionCount`, `weakAssertionCount`, `vacuousAssertionCount` or `unawaitedAssertionCount` read them as 0 and skip assertion-count and fixed-wait comparisons when tool versions differ or `fixedWaits` is null.
+matching the complete schema v1 format are refused. Complete records saved before `dependencyGlobs` was added are read with an empty list. Older scans without `fixedWaits` or project `recording` read those fields as null, and older scans without `assertionCount`, `weakAssertionCount`, `vacuousAssertionCount`, `unawaitedAssertionCount`, `ineffectiveAssertionCount` or `specificAssertions` read them as 0 or an empty list and skip assertion-count and fixed-wait comparisons when tool versions differ or `fixedWaits` is null.
 
 ## Library and schema
 
 Use `diffInventories(before, after)`, `diffWorkspace(before, after)`, `diffGit(options)`, `diffWorkspaceGit(options)`,
-`formatDiffMarkdown(diff)` and `formatDiffSarif(diff)` from the library. Neither mutates the inventories.
+`formatDiffMarkdown(diff)`, `formatDiffSarif(diff)` and `diffFindings(diff)` from the library. Neither mutates the inventories.
 The [library reference](/guide/library#diffinventories) includes their types. The diff formats have their own schemas,
 exported as `test-inventory/schema/diff-v1.json` and `test-inventory/schema/workspace-diff-v1.json`; `schemaVersion: 1`
 in a diff refers to those formats, not the inventory format.

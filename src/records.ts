@@ -904,6 +904,8 @@ class RecordBuilder {
       weakAssertionCount: pending.weakAssertionCount,
       vacuousAssertionCount: pending.vacuousAssertionCount,
       unawaitedAssertionCount: pending.unawaitedAssertionCount,
+      ineffectiveAssertionCount: pending.ineffectiveAssertionCount,
+      specificAssertions: pending.specificAssertions,
       expectCount: pending.expectCount,
       expectedAssertions: pending.expectedAssertions,
       expectsAssertions: pending.expectsAssertions,

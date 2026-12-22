@@ -15,6 +15,7 @@ import {
   type Unknown,
   unknownText,
 } from './config.ts';
+import { MISSING_TESTS, UNKNOWN_FILES } from './guardrails.ts';
 import { workflowCommands } from './workflow-configs.ts';
 import { atLeast } from './frameworks/common.ts';
 import {
@@ -179,10 +180,9 @@ interface Route {
 }
 /** A route, or, as `unknown`, why the scan can't tell what a script runs. */
 type ScriptRoute = Route | { manifest: string; unknown: string };
-const NOT_FOUND = "the scan can't tell which files it runs; give patterns to scan them";
+const NOT_FOUND = `the scan ${UNKNOWN_FILES}; give patterns to scan them`;
 const UNNAMED = 'the scan lists the files the config runs, but not which of its browser projects run them';
-const CANDIDATES =
-  'the scan lists candidate files from the readable top-level file settings; project membership is unknown and tests may be missing; give patterns to select other files';
+const CANDIDATES = `the scan lists candidate files from the readable top-level file settings; project membership is unknown and ${MISSING_TESTS}; give patterns to select other files`;
 /** The runners whose unknown file selection is an error in discovery, as tests may be missing; candidates may remain. */
 const CANDIDATE_RUNNERS = new Set<Framework>(['playwright', 'vitest']);
 

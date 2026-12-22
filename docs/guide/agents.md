@@ -84,16 +84,25 @@ by an explicit `headRef`).
 server's project are passed instead of `baseRef`, supporting `limit` and `cursor` for pages. Save complete JSON
 inventories with matching roots, patterns, filters and case expansion. See [Compare inventories](/guide/diff).
 
-## Fail-closed local agent hooks
+## Local agent hooks
 
 Because MCP tool calls are optional, an AI coding agent trying to make a build green can skip calling an audit tool
-after weakening or skipping a test. Install fail-closed local hooks so Claude Code (`.claude/settings.json`), Cursor
-(`.cursor/hooks.json`), Gemini CLI (`.gemini/settings.json`) and/or Git `pre-commit` run `test-inventory diff --git HEAD --all --fail-on ...`
-automatically and block turns or commits with exit code `1` whenever tests are weakened or excluded:
+after weakening or skipping a test. Hooks run without being asked. Install them for Claude Code
+(`.claude/settings.json`), Cursor (`.cursor/hooks.json`), Gemini CLI (`.gemini/settings.json`) and git's `pre-commit`:
 
 ```sh
 npx test-inventory init-hooks
 ```
+
+When the agent finishes an answer, the hook compares the tests with the start of its session, including what it has
+committed since. If a test was skipped, removed or checks less, the agent gets the list and goes on working. It hears of
+each finding once, so a change you asked for doesn't hold it up; it is told to explain such a change to you instead.
+The pre-commit hook is stricter: it refuses the commit until the finding is gone.
+
+This catches the usual ways to make a red test green. It is not proof: a changed expected value or a mock of the
+code under test needs [a reviewer](/guide/diff#findings-that-can-hide-a-failure), and an agent that can edit the hook's
+settings can remove it. Keep a check in [CI](/guide/ci) too. Details are in the
+[command line reference](/guide/cli#audit-and-local-hooks).
 
 ## Command line
 

@@ -397,6 +397,8 @@
                   "weakAssertionCount",
                   "vacuousAssertionCount",
                   "unawaitedAssertionCount",
+                  "ineffectiveAssertionCount",
+                  "specificAssertions",
                   "expectCount",
                   "expectedAssertions",
                   "expectsAssertions",
@@ -510,6 +512,8 @@
                   "weakAssertionCount",
                   "vacuousAssertionCount",
                   "unawaitedAssertionCount",
+                  "ineffectiveAssertionCount",
+                  "specificAssertions",
                   "expectCount",
                   "expectedAssertions",
                   "expectsAssertions",
@@ -623,6 +627,8 @@
                   "weakAssertionCount",
                   "vacuousAssertionCount",
                   "unawaitedAssertionCount",
+                  "ineffectiveAssertionCount",
+                  "specificAssertions",
                   "expectCount",
                   "expectedAssertions",
                   "expectsAssertions",
@@ -1098,6 +1104,18 @@
           "minimum": 0,
           "description": "Recognized async assertions called as bare statements without `await`, `return` or promise handling."
         },
+        "ineffectiveAssertionCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Recognized assertions that can't fail the test: after a `return` or `throw`, in a branch such as `if (false)`, or in a `try` whose `catch` ignores the error. A `try` in a loop isn't counted, as that is how a retry is written."
+        },
+        "specificAssertions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What the test checks, in its body and the project helpers it calls: for each assertion that isn't weak, vacuous or ineffective, its matcher and a hash of its code, as `not.toBe:1f0c9a3e`. A call to a helper the scan can't follow is listed when its name says it checks something, as `expectFilled():8d21b7c4`."
+        },
         "expectCount": {
           "type": "integer",
           "minimum": 0,
@@ -1254,6 +1272,8 @@
         "weakAssertionCount",
         "vacuousAssertionCount",
         "unawaitedAssertionCount",
+        "ineffectiveAssertionCount",
+        "specificAssertions",
         "expectCount",
         "expectedAssertions",
         "expectsAssertions",

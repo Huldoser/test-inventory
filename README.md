@@ -40,13 +40,13 @@ git diff --name-only origin/main... | npx test-inventory --related - --format co
 npx playwright test tests/orders/limit-orders.spec.ts tests/orders/market-orders.spec.ts tests/orders/order-lifecycle.spec.ts tests/portfolio.spec.ts --config playwright.config.ts --project chromium webkit
 ```
 
-Compare your branch against a git ref (or two saved scans) to catch additions, removals, renames, moves, newly skipped tests, config-excluded spec files, weakened test scripts or coverage thresholds, and weakened or vacuous assertions (add `--fail-on` to exit with code 1 on violations):
+Compare your branch against a git ref (or two saved scans) to catch additions, removals, renames, moves, newly skipped tests, config-excluded spec files, weakened test scripts or coverage thresholds, raised retries, and assertions that were deleted, weakened or can no longer fail (add `--fail-on` to exit with code 1 on violations):
 
 ```sh
 npx test-inventory diff --git origin/main --all --format markdown
 ```
 
-Install fail-closed local hooks for Claude Code, Cursor, Gemini CLI and/or Git `pre-commit` so newly skipped tests, `.only` focus, weakened assertions and config exclusions are blocked locally:
+Install hooks for Claude Code, Cursor, Gemini CLI and git's `pre-commit`. An agent that skips, deletes or weakens a test gets it sent back when it finishes its answer, even if it already committed the change, and a commit that does so is refused:
 
 ```sh
 npx test-inventory init-hooks
@@ -143,7 +143,7 @@ const todo = inventory.tests.filter((test) => test.isTodo).map((test) => test.fu
 const commands = runCommands(filterInventory(inventory, { related: ['src/orders/pricing.ts'] }));
 ```
 
-`scanWorkspace()`, `auditWorkspace()` and `discoverRunners()` scan and audit multi-runner workspaces in one call, `initHooks()` installs local AI-agent and Git pre-commit guard hooks, `scanSource()` scans one file in memory without reading from disk, `diffInventories()` and `diffWorkspace()` compare saved scans, `diffGit()` and `diffWorkspaceGit()` compare git revisions directly (including config, script and workflow guardrail checks), and `formatSarif()` / `formatDiffSarif()` produce SARIF 2.1.0 logs. JSON Schemas are exported as `test-inventory/schema/v1.json`, `test-inventory/schema/diff-v1.json`, `test-inventory/schema/workspace-v1.json` and `test-inventory/schema/workspace-diff-v1.json`.
+`scanWorkspace()`, `auditWorkspace()` and `discoverRunners()` scan and audit multi-runner workspaces in one call, `initHooks()` installs hooks for AI agents and git's `pre-commit`, `scanSource()` scans one file in memory without reading from disk, `diffInventories()` and `diffWorkspace()` compare saved scans, `diffGit()` and `diffWorkspaceGit()` compare git revisions directly (including config, script and workflow guardrail checks), `diffFindings()` lists the changes that can hide a failure, and `formatSarif()` / `formatDiffSarif()` produce SARIF 2.1.0 logs. JSON Schemas are exported as `test-inventory/schema/v1.json`, `test-inventory/schema/diff-v1.json`, `test-inventory/schema/workspace-v1.json` and `test-inventory/schema/workspace-diff-v1.json`.
 
 **Requirements:** Node.js 22.12 or newer on Linux, macOS or Windows. Supports Playwright 1.31+, Vitest 1.0+, Jest 27.0+, Mocha 10.0+, Jasmine 3.0+, Cypress 10.0+, WebdriverIO 7.0+, node:test 22.0+ and Bun 1.2.23+.
 

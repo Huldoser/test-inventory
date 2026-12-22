@@ -12,6 +12,7 @@ const FILES = [
   'scan-source.ts',
   'filter.ts',
   'diff.ts',
+  'diff-findings.ts',
   'diff-markdown.ts',
   'git-diff.ts',
   'sarif.ts',

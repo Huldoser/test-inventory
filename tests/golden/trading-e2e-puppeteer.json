@@ -268,6 +268,13 @@
       "weakAssertionCount": 0,
       "vacuousAssertionCount": 0,
       "unawaitedAssertionCount": 0,
+      "ineffectiveAssertionCount": 0,
+      "specificAssertions": [
+        "toFill:18991b1a",
+        "toFill:85d49e48",
+        "toClick:3f7cc33b",
+        "toMatchTextContent:8dcf3a55"
+      ],
       "expectCount": 4,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -369,6 +376,12 @@
       "weakAssertionCount": 0,
       "vacuousAssertionCount": 0,
       "unawaitedAssertionCount": 0,
+      "ineffectiveAssertionCount": 0,
+      "specificAssertions": [
+        "toFill:5ccce0c7",
+        "toClick:3f7cc33b",
+        "toMatchTextContent:5492602e"
+      ],
       "expectCount": 3,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -472,6 +485,8 @@
       "weakAssertionCount": 0,
       "vacuousAssertionCount": 0,
       "unawaitedAssertionCount": 0,
+      "ineffectiveAssertionCount": 0,
+      "specificAssertions": [],
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -571,6 +586,11 @@
       "weakAssertionCount": 0,
       "vacuousAssertionCount": 0,
       "unawaitedAssertionCount": 0,
+      "ineffectiveAssertionCount": 0,
+      "specificAssertions": [
+        "toFill:0ce3a626",
+        "toMatchElement:0fe7ca43"
+      ],
       "expectCount": 2,
       "expectedAssertions": null,
       "expectsAssertions": false,
@@ -670,6 +690,8 @@
       "weakAssertionCount": 0,
       "vacuousAssertionCount": 0,
       "unawaitedAssertionCount": 0,
+      "ineffectiveAssertionCount": 0,
+      "specificAssertions": [],
       "expectCount": 0,
       "expectedAssertions": null,
       "expectsAssertions": false,

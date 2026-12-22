@@ -37,6 +37,7 @@ The site's version label identifies the core package used to build these pages. 
 | Multi-runner workspace scan (`--all`, `scanWorkspace`, `discoverRunners`)                | 0.17.0             | 0.17.0             |
 | Multi-runner workspace diff (`diff --all`, `diffWorkspace`, `diffWorkspaceGit`)          | 0.18.0             | 0.18.0             |
 | `audit`, `init-hooks`, `--fail-on`, `guardrails` diffing & 6 unified workspace MCP tools | 0.19.0             | 0.19.0             |
+| Agent hooks that answer (`hook`), `--staged`, `diffFindings`, `specificAssertions`       | 0.20.0             | 0.20.0             |
 
 These are introduction versions, not recommendations to install old releases. Later fixes improve correctness within
 each feature. See the [core changelog](/changelog) and [MCP changelog](https://github.com/Huldoser/test-inventory-mcp/blob/main/CHANGELOG.md)

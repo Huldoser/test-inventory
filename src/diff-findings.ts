@@ -1,0 +1,177 @@
+import { assertionsWeakened, isDisabled, without } from './assertion-diff.ts';
+import type { GuardrailChange, InventoryDiff, TestChange, TestRecord, WorkspaceDiff } from './types.ts';
+
+/** Categories of findings in an `InventoryDiff` or `WorkspaceDiff` that `diff --fail-on` can gate on, besides `any`. */
+export type DiffFindingCategory =
+  | 'focused'
+  | 'newly-skipped'
+  | 'removed'
+  | 'assertions-weakened'
+  | 'vacuous'
+  | 'unawaited'
+  | 'ineffective'
+  | 'expected-to-fail'
+  | 'retries-raised'
+  | 'fixed-waits'
+  | 'empty'
+  | 'no-assertions'
+  | 'uncollected'
+  | 'guardrails';
+
+/** One change between two revisions that can hide a failure, as `diff --fail-on` counts it. */
+export interface DiffFinding {
+  category: DiffFindingCategory;
+  relativeFilePath: string;
+  lineStart: number | null;
+  /** The test's full name; null for a finding about a file, a config, a script or a workflow. */
+  fullName: string | null;
+  message: string;
+}
+
+/** What only the revisions themselves can tell, which `diffGit()` and `diffWorkspaceGit()` return with the diff. */
+export interface DiffFindingsOptions {
+  /** Files deleted between the revisions: removing the tests of deleted code isn't a finding. */
+  deletedFiles?: readonly string[];
+}
+
+/** The tests of one file that a diff touches, and what they check now and didn't before. */
+interface FileChanges {
+  changes: TestChange[];
+  gained: string[];
+  has: Set<string>;
+  /** How many more tests run, and how many more specific assertions they make, than before. */
+  tests: number;
+  assertions: number;
+  /** Whether a test became a table or a loop, which can stand for several tests written out. */
+  tabulated: boolean;
+}
+
+function byFile(changes: readonly TestChange[]): Map<string, FileChanges> {
+  const files = new Map<string, FileChanges>();
+  const at = (file: string) => {
+    let found = files.get(file);
+    if (!found) {
+      found = { changes: [], gained: [], has: new Set(), tests: 0, assertions: 0, tabulated: false };
+      files.set(file, found);
+    }
+    return found;
+  };
+  for (const change of changes) {
+    const { before, after } = change;
+    if (before && !isDisabled(before)) {
+      const file = at(before.relativeFilePath);
+      file.tests--;
+      file.assertions -= before.specificAssertions.length;
+    }
+    if (after && !isDisabled(after)) {
+      const file = at(after.relativeFilePath);
+      file.changes.push(change);
+      file.tests++;
+      file.assertions += after.specificAssertions.length;
+      file.gained.push(...without(after.specificAssertions, before?.specificAssertions ?? []));
+      for (const assertion of after.specificAssertions) file.has.add(assertion);
+      const repeats = (test: TestRecord | null) => test !== null && (test.isParameterized || test.isInLoop);
+      file.tabulated ||= repeats(after) && !repeats(before) && after.specificAssertions.length > 0;
+    }
+  }
+  return files;
+}
+
+/** Whether other tests check what a removed one did, or the code it tested is gone. */
+function isReplaced(
+  test: TestRecord,
+  files: ReadonlyMap<string, FileChanges>,
+  added: ReadonlyMap<string, TestRecord[]>,
+  deleted: ReadonlySet<string>,
+): boolean {
+  if (isDisabled(test)) return true;
+  if (test.dependencies.some((file) => file !== test.relativeFilePath && deleted.has(file))) return true;
+  // The same test in another file, with a body that changed on the way.
+  if (added.get(test.title)?.some((other) => !assertionsWeakened(test, other))) return true;
+  const file = files.get(test.relativeFilePath) as FileChanges;
+  if (file.tabulated || (file.tests >= 0 && file.assertions >= 0)) return true;
+  const checks = test.specificAssertions;
+  return without(checks, file.gained).length < checks.length && checks.every((assertion) => file.has.has(assertion));
+}
+
+function plural(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? '' : 's'}`;
+}
+
+function testFindings(diff: InventoryDiff, deleted: ReadonlySet<string>): DiffFinding[] {
+  const findings: DiffFinding[] = [];
+  const files = byFile(diff.changes);
+  const added = new Map<string, TestRecord[]>();
+  for (const { before, after } of diff.changes) {
+    if (before === null && !isDisabled(after)) added.set(after.title, [...(added.get(after.title) ?? []), after]);
+  }
+  for (const { kinds, before, after } of diff.changes) {
+    const add = (category: DiffFindingCategory, message: string) => {
+      const { relativeFilePath, lineStart, fullName } = after ?? before;
+      findings.push({ category, relativeFilePath, lineStart, fullName, message });
+    };
+    if (after === null) {
+      if (!diff.hashesComparable || !isReplaced(before, files, added, deleted)) {
+        add('removed', 'The test was removed, and no other test checks what it did.');
+      }
+      continue;
+    }
+    if (after.isOnly && !before?.isOnly) add('focused', 'The test is focused with .only, so others may not run.');
+    if (kinds.includes('newlySkipped')) add('newly-skipped', `The test no longer runs (${after.state}).`);
+    if (kinds.includes('assertionsWeakened')) {
+      const lost = without((before as TestRecord).specificAssertions, after.specificAssertions);
+      const matchers = [...new Set(lost.map((item) => item.slice(0, item.lastIndexOf(':'))))].join(', ');
+      add('assertions-weakened', `The test checks less than before${matchers ? ` (lost ${matchers})` : ''}.`);
+    }
+    // Versions that count differently would show as more of each.
+    const more = (key: 'vacuousAssertionCount' | 'unawaitedAssertionCount' | 'ineffectiveAssertionCount') => {
+      if (before === null) return after[key];
+      return diff.hashesComparable ? after[key] - before[key] : 0;
+    };
+    const vacuous = more('vacuousAssertionCount');
+    if (vacuous > 0) add('vacuous', `The test has ${plural(vacuous, 'new assertion')} that always pass.`);
+    const unawaited = more('unawaitedAssertionCount');
+    if (unawaited > 0) add('unawaited', `The test has ${plural(unawaited, 'new async assertion')} without await.`);
+    const ineffective = more('ineffectiveAssertionCount');
+    if (ineffective > 0) {
+      const where = 'after a return, in a branch that never runs, or in a try that ignores the error';
+      add('ineffective', `The test has ${plural(ineffective, 'new assertion')} that can't fail it: ${where}.`);
+    }
+    if (before !== null && after.state === 'expectedToFail' && before.state !== after.state) {
+      add('expected-to-fail', 'The test is now expected to fail, so it passes while the code is broken.');
+    }
+    const retries = after.retries ?? 0;
+    if (before?.retriesConfigText === null && retries > (before.retries ?? 0)) {
+      add('retries-raised', `The test's retries went from ${before.retries ?? 0} to ${retries}.`);
+    }
+    if (
+      after.fixedWaits &&
+      (after.fixedWaits.perTestMs > (before?.fixedWaits?.perTestMs ?? 0) ||
+        (after.fixedWaits.hasNonLiteral && !before?.fixedWaits?.hasNonLiteral))
+    ) {
+      add('fixed-waits', 'The test has a new or longer fixed wait.');
+    }
+    if (!before && after.state === 'active' && !after.isTypeTest && !after.isBenchmark) {
+      if (after.hasEmptyBody) add('empty', 'The new test has an empty body.');
+      else if (after.assertionCount === 0 && after.hasAssertionCall === false) {
+        add('no-assertions', 'The new test has no assertions.');
+      }
+    }
+  }
+  return findings;
+}
+
+function guardrailFindings({ kind, relativeFilePath, lineStart, message }: GuardrailChange): DiffFinding[] {
+  const categories: DiffFindingCategory[] = kind === 'file-excluded' ? ['uncollected', 'guardrails'] : ['guardrails'];
+  return categories.map((category) => ({ category, relativeFilePath, lineStart, fullName: null, message }));
+}
+
+/**
+ * The changes in a diff that can hide a failure, in the order the diff lists them, tests first. A removed test is one
+ * only when no other test checks what it did.
+ */
+export function diffFindings(diff: InventoryDiff | WorkspaceDiff, options: DiffFindingsOptions = {}): DiffFinding[] {
+  const deleted = new Set(options.deletedFiles);
+  const diffs = 'diffs' in diff ? diff.diffs : [diff];
+  return [...diffs.flatMap((entry) => testFindings(entry, deleted)), ...diff.guardrails.flatMap(guardrailFindings)];
+}

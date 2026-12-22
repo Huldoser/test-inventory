@@ -168,9 +168,9 @@ Formats a single-runner or workspace diff as a Markdown summary and table. Title
 
 ## diffGit and diffWorkspaceGit
 
-Scans a git revision (`baseRef`) and compares it against the current working tree or another git revision (`headRef`)
-without modifying the repository. Returns the resolved commit SHAs alongside the `InventoryDiff` (`diffGit`) or
-`WorkspaceDiff` (`diffWorkspaceGit`).
+Scans a git revision (`baseRef`) and compares it against the current working tree, the staged files (`staged`) or another
+git revision (`headRef`) without modifying the repository. Returns the resolved commit SHAs and the `deletedFiles`
+alongside the `InventoryDiff` (`diffGit`) or `WorkspaceDiff` (`diffWorkspaceGit`).
 
 <!-- types: diffGit, GitDiffOptions, GitDiffResult, diffWorkspaceGit, WorkspaceGitDiffOptions, WorkspaceGitDiffResult -->
 
@@ -184,6 +184,24 @@ const workspace = await diffWorkspaceGit({ baseRef: 'origin/main' });
 console.log(formatDiffMarkdown(workspace.diff));
 ```
 
+## diffFindings
+
+Lists the changes in a diff that can hide a failure, each with its
+[category](/guide/diff#findings-that-can-hide-a-failure), place and a message. `evaluateDiffFailOn()` returns only the
+categories. Pass the `deletedFiles` that `diffGit()` and `diffWorkspaceGit()` return, so that removing the tests of
+deleted code isn't a finding.
+
+<!-- types: diffFindings, DiffFinding, DiffFindingCategory, DiffFindingsOptions -->
+
+```ts
+import { diffFindings, diffWorkspaceGit } from 'test-inventory';
+
+const { diff, deletedFiles } = await diffWorkspaceGit({ baseRef: 'origin/main' });
+for (const { category, relativeFilePath, message } of diffFindings(diff, { deletedFiles })) {
+  console.log(category, relativeFilePath, message);
+}
+```
+
 ## formatSarif and formatDiffSarif
 
 Formats static scan findings (`formatSarif`) or diff regressions (`formatDiffSarif`) as a SARIF 2.1.0 JSON object ready
@@ -195,8 +213,8 @@ for GitHub Code Scanning or IDE SARIF viewers.
 
 `auditWorkspace()` scans all detected runners and candidate test files on disk to build an `AuditReport`,
 `formatAuditText()` formats the human-readable scorecard, `evaluateAuditFailOn()` / `evaluateDiffFailOn()` evaluate
-`--fail-on` gates, and `initHooks()` writes idempotent local hooks for Claude Code, Cursor, Gemini CLI and Git
-`pre-commit`.
+`--fail-on` gates, and `initHooks()` installs [local hooks](/guide/cli#audit-and-local-hooks) for Claude Code, Cursor,
+Gemini CLI and git's `pre-commit`.
 
 <!-- types: auditWorkspace, buildAuditReport, formatAuditText, evaluateAuditFailOn, evaluateDiffFailOn, AuditReport, initHooks, InitHooksOptions, InitHooksResult -->
 
