@@ -501,31 +501,47 @@ export function moduleResolver(
   };
   // A path a config gives is absolute, as with `path.resolve()` or `<rootDir>`; output paths are relative to the root.
   const shown = (name: string) => (path.isAbsolute(name) ? path.relative(root, name).replaceAll('\\', '/') : name);
+  /** The file a specifier stands for in the files of a folder, or why it can't be followed. */
+  const resolveFrom = (specifier: string, directory: string, map: ImportMap | null): string | { reason: string } => {
+    const alias = map?.aliases.find((item) => mapped(specifier, item) !== null);
+    const aliased = alias && mapped(specifier, alias);
+    if (aliased?.length === 0) return { reason: 'has a config alias whose replacement could not be worked out' };
+    // Vite takes `/src/x` from its root first, unless it is already a path inside the root.
+    const fromRoot = (name: string) =>
+      map?.root && name.startsWith('/') && !name.startsWith(map.root + path.sep)
+        ? [path.join(map.root, name), name]
+        : [name];
+    // The config maps the name to others, each a path or a name looked up as written, the first that is found.
+    const located = (aliased?.flatMap(fromRoot) ?? [specifier]).map((name) => locate(name, directory, map));
+    const found = located.find((item) => typeof item === 'string');
+    if (found !== undefined) return found;
+    const reasons = located as { reason: string }[];
+    // Jest resolves what moduleNameMapper gives as it does an import, so a package there, as next/jest's mocks or
+    // `identity-obj-proxy`, is left out as an imported package is.
+    const isPackage = alias?.replacesName && reasons.some((item) => item.reason === NOT_LOCAL);
+    if (isPackage) return { reason: NOT_LOCAL };
+    return aliased
+      ? { reason: `is mapped by the config to ${aliased.map(shown).join(' or ')}, which could not be read` }
+      : reasons[0];
+  };
+  // Every call of an imported helper asks for its module again, and finding a file takes several looks at the disk.
+  const locations = new Map<ImportMap | null, Map<string, string | { reason: string }>>();
   const reader =
     (fromFile: string, map: ImportMap | null = null): ModuleReader =>
     (specifier) => {
       const directory = path.dirname(fromFile);
-      const alias = map?.aliases.find((item) => mapped(specifier, item) !== null);
-      const aliased = alias && mapped(specifier, alias);
-      if (aliased?.length === 0) return { reason: 'has a config alias whose replacement could not be worked out' };
-      // Vite takes `/src/x` from its root first, unless it is already a path inside the root.
-      const fromRoot = (name: string) =>
-        map?.root && name.startsWith('/') && !name.startsWith(map.root + path.sep)
-          ? [path.join(map.root, name), name]
-          : [name];
-      // The config maps the name to others, each a path or a name looked up as written, the first that is found.
-      const located = (aliased?.flatMap(fromRoot) ?? [specifier]).map((name) => locate(name, directory, map));
-      const found = located.find((item) => typeof item === 'string');
-      if (found === undefined) {
-        const reasons = located as { reason: string }[];
-        // Jest resolves what moduleNameMapper gives as it does an import, so a package there, as next/jest's mocks or
-        // `identity-obj-proxy`, is left out as an imported package is.
-        const isPackage = alias?.replacesName && reasons.some((item) => item.reason === NOT_LOCAL);
-        if (isPackage) return { reason: NOT_LOCAL };
-        return aliased
-          ? { reason: `is mapped by the config to ${aliased.map(shown).join(' or ')}, which could not be read` }
-          : reasons[0];
+      let places = locations.get(map);
+      if (!places) {
+        places = new Map();
+        locations.set(map, places);
       }
+      const place = `${directory}\0${specifier}`;
+      let found = places.get(place);
+      if (found === undefined) {
+        found = resolveFrom(specifier, directory, map);
+        places.set(place, found);
+      }
+      if (typeof found !== 'string') return found;
       let known = modules.get(map);
       if (!known) {
         known = new Map<string, ModuleSource | null>();

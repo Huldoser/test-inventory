@@ -4,6 +4,7 @@ import {
   classifyChaiPropertyAssertion,
   isAsyncAssertionCall,
 } from './assertion-call.ts';
+import { assertionNamedCall, cannotFail, isRepeated, specificAssertion } from './assertion-evidence.ts';
 import {
   classifyFixedWaitCall,
   findPromiseSleepWaits,
@@ -160,6 +161,10 @@ export interface PendingTest {
   weakAssertionCount: number;
   vacuousAssertionCount: number;
   unawaitedAssertionCount: number;
+  ineffectiveAssertionCount: number;
+  specificAssertions: string[];
+  /** The function walked as the test's body; null before the walk, or without one. */
+  body: FunctionNode | null;
   expectCount: number;
   expectedAssertions: number | null;
   expectsAssertions: boolean;
@@ -191,7 +196,25 @@ export interface ExtractOptions {
   testPackages?: ReadonlySet<string>;
   /** Custom assertion helper names recognized in test bodies as runtime assertions. */
   assertionHelpers?: ReadonlySet<string>;
+  /** Shared by the files of one scan, so that the waits of a helper many tests call are counted once. */
+  helperWaits?: HelperWaits;
 }
+
+/** What a call of a module's function adds to a test's waits, kept while nothing outside the call decided it. */
+interface HelperWait {
+  waits: FixedWaits;
+  /** Calls followed, the function's own included, which count towards MAX_CALLS. */
+  calls: number;
+  /** How many functions deep the call goes, its own included. */
+  depth: number;
+  /** Every function the call reaches: with one of them already running, the call would stop there. */
+  reached: ReadonlySet<Node>;
+  /** The number of functions running at the call when MAX_DEPTH cut it short, which only fits a call as deep. */
+  cutAt: number | null;
+}
+
+/** The waits of helper functions, by the arguments that matter to them. */
+export type HelperWaits = WeakMap<Node, Map<string, HelperWait>>;
 
 /** Reads a module a helper is imported from as a frame; null when it can't be parsed. */
 export type OpenModule = (module: ModuleSource) => Frame | null;
@@ -333,6 +356,16 @@ interface Deferred {
   context: Context;
   scopes: Node[];
   parents: Node[];
+}
+
+/** Where an assertion is, as the calls that lead to it tell. */
+interface AssertionPlace {
+  /** Whether it counts towards the test's assertions. */
+  counts: boolean;
+  /** Whether it runs again for each item of a list. */
+  repeated: boolean;
+  /** Whether nothing it finds can fail the test. */
+  ignored: boolean;
 }
 
 /** How many helpers deep a call is followed into the functions it calls, far more than real suites nest. */
@@ -687,6 +720,8 @@ class Walker {
   private readonly returns = new Map<Node, Returns | null>();
   /** For each file's program, the scopes around each function in it. */
   private readonly scopeChains = new Map<Node, Map<Node, Node[]>>();
+  /** The functions looked up in each module by the name it exports them under. */
+  private readonly exportedByName = new Map<Frame, Map<string, Callee | null>>();
 
   private readonly options: ExtractOptions;
 
@@ -1978,7 +2013,18 @@ class Walker {
 
   private functionFrom(from: Frame, source: string, name: string): Callee | null {
     const frame = this.openFrom(from, source);
-    return frame ? this.exportedFunction(frame, name, new Set(), 0) : null;
+    if (!frame) return null;
+    let known = this.exportedByName.get(frame);
+    if (!known) {
+      known = new Map();
+      this.exportedByName.set(frame, known);
+    }
+    let found = known.get(name);
+    if (found === undefined) {
+      found = this.exportedFunction(frame, name, new Set(), 0);
+      known.set(name, found);
+    }
+    return found;
   }
 
   /** A module a file imports, read as a frame once; null when it can't be read or parsed. */
@@ -2427,6 +2473,25 @@ class Walker {
     }
   }
 
+  /** Keeps what a test's assertion checks, or counts it as one that can't fail the test. */
+  private recordAssertion(
+    call: CallExpression,
+    around: readonly Node[],
+    test: PendingTest,
+    frame: Frame,
+    scopes: readonly Node[],
+    { counts, repeated, ignored }: AssertionPlace,
+  ): void {
+    if (ignored || cannotFail(call, around, alwaysLeaves)) {
+      if (counts) test.ineffectiveAssertionCount += 1;
+      return;
+    }
+    const { testPackages, assertionHelpers } = this.options;
+    const specific = specificAssertion(call, around, { values: frame.values, scopes, testPackages, assertionHelpers });
+    if (specific === null) return;
+    test.specificAssertions.push(repeated || isRepeated(around) ? `each.${specific}` : specific);
+  }
+
   /**
    * Counts `expect()`, `expect.soft()`, `expect.poll()` and `expect.element()`, and reads `expect.assertions(n)` and
    * `expect.hasAssertions()`.
@@ -2443,6 +2508,11 @@ class Walker {
     test.assertionCount += classified.count;
     test.weakAssertionCount += classified.weak;
     test.vacuousAssertionCount += classified.vacuous;
+    if (classified.count > 0) {
+      const around = this.parents.slice(this.parents.lastIndexOf(test.body as Node) + 1, -1);
+      const place = { counts: true, repeated: false, ignored: false };
+      this.recordAssertion(call, around, test, this.frame, this.scopes, place);
+    }
     const callee = unwrap(call.callee);
     const [root, member] =
       callee.type === 'MemberExpression' ? [unwrap(callee.object), propertyName(callee)] : [callee, 'call'];
@@ -2736,6 +2806,9 @@ class Walker {
       weakAssertionCount: 0,
       vacuousAssertionCount: 0,
       unawaitedAssertionCount: 0,
+      ineffectiveAssertionCount: 0,
+      specificAssertions: [],
+      body: null,
       expectCount: 0,
       expectedAssertions: null,
       expectsAssertions: false,
@@ -2749,6 +2822,7 @@ class Walker {
     // A function declared in the file and passed by name runs as the test body too.
     this.countWaits(call, declaration.hashed, test.fixedWaits, false);
     this.withDeclarationBody(declaration, call, (body) => {
+      test.body = body;
       if (declaration.fn || !call.arguments.some((argument) => wrappedFunction(argument) === body))
         test.hasAssertionCall = bodyAssertion(
           body,
@@ -2771,30 +2845,31 @@ class Walker {
           helper: null,
         });
       });
-      if (test.assertionCount === 0) {
-        this.countHelperAssertions(body, test);
-      }
+      this.countHelperAssertions(body, test);
     });
   }
 
   /**
-   * When a test delegates assertions to resolved project helper functions (same file or local imports) rather than
-   * writing direct `expect()` calls in its own body, follows those helpers with cycle and call-budget bounds so helper
-   * refactorings retain their assertion counts and `hasAssertionCall`.
+   * Follows the project helpers a test calls (same file or local imports), with cycle and call-budget bounds, so that
+   * moving assertions into a helper keeps what the test checks. Their counts are added only to a test that writes no
+   * assertion itself, as `assertionCount` is about the body.
    */
   private countHelperAssertions(body: FunctionNode, test: PendingTest): void {
     const visited = new Set<Node>();
+    const counts = test.assertionCount === 0;
     let calls = 0;
-    const inspectFunction = ({ fn, frame }: Callee, countAssertions: boolean): void => {
+    const inspectFunction = ({ fn, frame }: Callee, place: AssertionPlace | null): void => {
+      const countAssertions = place !== null;
       if (visited.has(fn) || visited.size > MAX_DEPTH || calls >= MAX_CALLS) return;
       visited.add(fn);
       if (countAssertions) calls++;
       const scopes: Node[] = [...(countAssertions ? this.scopeChain(fn, frame) : this.scopes), fn];
+      const around: Node[] = [];
       const walk = (node: Node, parent: Node | null): void => {
         if (node.type === 'FunctionDeclaration') return;
         const pushed = isScopeNode(node);
         if (pushed) scopes.push(node);
-        if (countAssertions) {
+        if (countAssertions && counts) {
           if (node.type === 'ExpressionStatement') {
             this.countDiscardedAsyncAssertions(node.expression, test, frame, scopes);
           } else if (node.type === 'MemberExpression') {
@@ -2818,15 +2893,28 @@ class Walker {
         }
         if (node.type === 'CallExpression') {
           const target = this.waitHelper(unwrap(node.callee), frame, scopes);
-          if (target) inspectFunction(target, true);
+          const { testPackages, assertionHelpers } = this.options;
+          if (classifyAssertionCall(node, frame.values, scopes, testPackages, assertionHelpers, parent).count > 0) {
+            if (place) this.recordAssertion(node, around, test, frame, scopes, place);
+          } else {
+            const ignored = (place?.ignored ?? false) || cannotFail(node, around, alwaysLeaves);
+            const named = target || ignored ? null : assertionNamedCall(node);
+            if (named !== null) test.specificAssertions.push(named);
+            if (target) {
+              const repeated = (place?.repeated ?? false) || isRepeated(around);
+              inspectFunction(target, { counts, repeated, ignored });
+            }
+          }
         }
+        around.push(node);
         for (const child of childNodes(node)) walk(child, node);
+        around.pop();
         if (pushed) scopes.pop();
       };
       walk(fn.body as Node, fn);
     };
-    inspectFunction({ fn: body, frame: this.frame }, false);
-    if (test.assertionCount > 0) test.hasAssertionCall = true;
+    inspectFunction({ fn: body, frame: this.frame }, null);
+    if (counts && test.assertionCount > 0) test.hasAssertionCall = true;
   }
 
   /** Counts unawaited async assertions inside concise-body `.forEach((item) => expect(...))` callbacks. */
@@ -2878,6 +2966,17 @@ class Walker {
     if (!start) return;
     const active = new Map<Node, { receivers: Set<string>; numbers: Map<string, number> }>();
     let calls = 0;
+    let counted = waits;
+    // The calls being summed up for reuse, outermost first, each from the number of functions running around it.
+    const sums: { from: number; depth: number; reached: Set<Node>; reusable: boolean; cut: boolean }[] = [];
+    const known = this.options.helperWaits ?? new WeakMap<Node, Map<string, HelperWait>>();
+    const add = (found: FixedWaits) => {
+      counted.perTestMs += found.perTestMs;
+      counted.sharedHookMs += found.sharedHookMs;
+      counted.hasNonLiteral ||= found.hasNonLiteral;
+      counted.hasVariableCount ||= found.hasVariableCount;
+      counted.traversalLimited ||= found.traversalLimited;
+    };
     const isTracked = (name: string, frame: Frame, scopes: readonly Node[]): boolean => {
       const owner = frame.values.declarationOf(name, scopes);
       return owner !== null && active.get(owner)?.receivers.has(name) === true;
@@ -2899,13 +2998,13 @@ class Walker {
         : null;
     };
     const recordWait = (arg: WaitArgument | undefined, frame: Frame, scopes: readonly Node[], variable: boolean) => {
-      waits.hasVariableCount ||= variable;
+      counted.hasVariableCount ||= variable;
       const ms = readWaitMs(arg, frame, scopes);
       if (ms !== null) {
-        if (shared) waits.sharedHookMs += ms;
-        else waits.perTestMs += ms;
+        if (shared) counted.sharedHookMs += ms;
+        else counted.perTestMs += ms;
       } else {
-        waits.hasNonLiteral = true;
+        counted.hasNonLiteral = true;
       }
     };
     const follow = (
@@ -2915,11 +3014,17 @@ class Walker {
       variable: boolean,
     ) => {
       if (active.has(fn) || active.size >= MAX_DEPTH || calls >= MAX_CALLS) {
-        waits.traversalLimited = true;
+        counted.traversalLimited = true;
+        const running = active.has(fn) ? [...active.keys()].indexOf(fn) : -1;
+        for (const sum of sums) {
+          // A function that calls itself always stops there; one running around the call, or no calls left, doesn't.
+          if (running === -1 ? calls >= MAX_CALLS : running < sum.from) sum.reusable = false;
+          else if (running === -1) sum.cut = true;
+        }
         return;
       }
-      calls++;
-      const fnScopes = [...this.scopeChain(fn, frame), fn];
+      const chain = this.scopeChain(fn, frame);
+      const fnScopes = [...chain, fn];
       const receivers = new Set<string>();
       const numbers = new Map<string, number>();
       for (const [index, parameter] of fn.params.entries()) {
@@ -2937,9 +3042,58 @@ class Walker {
           }
         }
       }
-      active.set(fn, { receivers, numbers });
-      visit(fn.body as Node, frame, fnScopes, variable);
-      active.delete(fn);
+      const run = () => {
+        calls++;
+        active.set(fn, { receivers, numbers });
+        for (const sum of sums) {
+          sum.reached.add(fn);
+          sum.depth = Math.max(sum.depth, active.size - sum.from);
+        }
+        visit(fn.body as Node, frame, fnScopes, variable);
+        active.delete(fn);
+      };
+      // A function inside another reads that one's arguments, so only those of the module itself are summed up.
+      if (chain.length !== 1) {
+        run();
+        return;
+      }
+      const key = JSON.stringify([shared, variable, [...receivers], [...numbers]]);
+      let byArguments = known.get(fn);
+      if (!byArguments) {
+        byArguments = new Map();
+        known.set(fn, byArguments);
+      }
+      const before = byArguments.get(key);
+      if (
+        before &&
+        calls + before.calls <= MAX_CALLS &&
+        (before.cutAt === null ? active.size + before.depth <= MAX_DEPTH : active.size === before.cutAt) &&
+        ![...active.keys()].some((outer) => before.reached.has(outer))
+      ) {
+        calls += before.calls;
+        add(before.waits);
+        for (const sum of sums) {
+          for (const item of before.reached) sum.reached.add(item);
+          sum.depth = Math.max(sum.depth, active.size + before.depth - sum.from);
+          if (before.cutAt !== null) sum.cut = true;
+        }
+        return;
+      }
+      const outer = counted;
+      const callsBefore = calls;
+      const sum = { from: active.size, depth: 0, reached: new Set<Node>(), reusable: true, cut: false };
+      counted = noWaits();
+      sums.push(sum);
+      run();
+      sums.pop();
+      const found = counted;
+      counted = outer;
+      add(found);
+      if (sum.reusable) {
+        const { depth, reached } = sum;
+        const cutAt = sum.cut ? sum.from : null;
+        byArguments.set(key, { waits: found, calls: calls - callsBefore, depth, reached, cutAt });
+      }
     };
     const visit = (node: Node, frame: Frame, scopes: Node[], variable: boolean) => {
       if (node.type === 'FunctionDeclaration' || isFunctionNode(node) || node.type === 'ClassDeclaration') return;

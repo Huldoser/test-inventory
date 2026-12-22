@@ -120,6 +120,8 @@ const TEST_KEYS = Object.keys({
   weakAssertionCount: true,
   vacuousAssertionCount: true,
   unawaitedAssertionCount: true,
+  ineffectiveAssertionCount: true,
+  specificAssertions: true,
   expectCount: true,
   expectedAssertions: true,
   expectsAssertions: true,

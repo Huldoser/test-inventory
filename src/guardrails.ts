@@ -76,6 +76,32 @@ export function hasStaticTestCall(fileName: string, code: string): boolean {
   return visit(parsed.program);
 }
 
+/** What `config-value-unknown` says when a config's test files are unknown, or only partly known. */
+export const UNKNOWN_FILES = "can't tell which files it runs";
+export const MISSING_TESTS = 'tests may be missing';
+
+/**
+ * Whether a file may well be run by a config whose test files the scan can't tell: one in the same package, as the
+ * nearest folder with a package.json above the setting it couldn't read.
+ */
+export function unknownSelection(
+  scanned: Inventory | WorkspaceInventory,
+  root: string,
+): (relativeFilePath: string) => boolean {
+  const packages = new Set<string>();
+  for (const inventory of 'inventories' in scanned ? scanned.inventories : [scanned]) {
+    for (const { code, message, relativeFilePath } of inventory.diagnostics) {
+      if (code !== 'config-value-unknown') continue;
+      if (!message.includes(UNKNOWN_FILES) && !message.includes(MISSING_TESTS)) continue;
+      let folder = path.posix.dirname(relativeFilePath);
+      while (folder !== '.' && !existsSync(path.join(root, folder, 'package.json')))
+        folder = path.posix.dirname(folder);
+      packages.add(folder);
+    }
+  }
+  return (file) => [...packages].some((folder) => folder === '.' || file.startsWith(`${folder}/`));
+}
+
 /** Lists candidate test files under `root` that contain test calls on disk. */
 export function findCandidateTestFiles(root: string, ignoreSet: ReadonlySet<string> = new Set()): string[] {
   const found: string[] = [];
@@ -388,6 +414,7 @@ export function diffTreeGuardrails(
   const afterCollected = collectedFilesOf(afterScan);
   const afterCandidates = findCandidateTestFiles(afterRoot, ignoreSet);
   const beforeCandidates = new Set(findCandidateTestFiles(beforeRoot));
+  const mayRun = unknownSelection(afterScan, afterRoot);
 
   const keyOf = (kind: GuardrailKind, relativeFilePath: string, message: string) =>
     kind === 'file-excluded' ? `${kind}\0${relativeFilePath}` : `${kind}\0${relativeFilePath}\0${message}`;
@@ -403,13 +430,11 @@ export function diffTreeGuardrails(
   for (const file of afterCandidates) {
     if (afterCollected.has(file)) continue;
     if (beforeCollected.has(file)) {
-      push(
-        'file-excluded',
-        file,
-        1,
-        `Test file ${file} still exists on disk, but is no longer collected by any runner configuration.`,
-      );
-    } else if (!beforeCandidates.has(file)) {
+      const message = mayRun(file)
+        ? `Test file ${file} still exists on disk, but its runner configuration changed so that the scan can't tell whether it still runs.`
+        : `Test file ${file} still exists on disk, but is no longer collected by any runner configuration.`;
+      push('file-excluded', file, 1, message);
+    } else if (!beforeCandidates.has(file) && !mayRun(file)) {
       push('file-excluded', file, 1, `New test file ${file} on disk is not collected by any runner configuration.`);
     }
   }

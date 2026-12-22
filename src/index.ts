@@ -9,6 +9,8 @@ export type {
   AuditUncollectedFile,
   DiffFailCategory,
 } from './audit.ts';
+export { diffFindings } from './diff-findings.ts';
+export type { DiffFinding, DiffFindingCategory, DiffFindingsOptions } from './diff-findings.ts';
 export { DEFAULT_HOOK_FAIL_ON, initHooks } from './hooks.ts';
 export type { HookFileUpdate, HookTarget, InitHooksOptions, InitHooksResult } from './hooks.ts';
 export { diffInventories, diffWorkspace } from './diff.ts';

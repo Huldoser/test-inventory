@@ -1,7 +1,7 @@
 import type { RunsWith } from './config-dependencies.ts';
 import { DependencyGraph, fileDependencies, type Place, type SnapshotFiles } from './dependency-hash.ts';
 import { fileDiagnostic, toDiagnostic } from './diagnostics.ts';
-import { extract, initializesLocalModule, noHooks, type Frame, type PendingTest } from './extract.ts';
+import { extract, initializesLocalModule, noHooks, type Frame, type HelperWaits, type PendingTest } from './extract.ts';
 import { importsFrom, parseModule } from './frameworks/bindings.ts';
 import { shortHash } from './hash.ts';
 import { ExportedValues } from './imported-values.ts';
@@ -53,6 +53,8 @@ export interface FileSettings {
   graph?: DependencyGraph;
   /** Shared by the files of one scan, so that each module's exported values are worked out once. */
   exports?: ExportedValues;
+  /** Shared by the files of one scan, so that the waits of a helper many tests call are counted once. */
+  helperWaits?: HelperWaits;
   /** What the file's config runs with each of its tests: the config, setup files and setup projects. */
   runsWith?: RunsWith;
   /** Reads the snapshot files tests compare against; none when one file's code is scanned. */
@@ -194,6 +196,7 @@ export function scanFile(code: string | ParsedFile, relativeFilePath: string, se
         framework: settings.framework,
         testPackages: settings.testPackages,
         assertionHelpers: settings.assertionHelpers,
+        helperWaits: settings.helperWaits,
       },
     );
     const isTypeTest = settings.framework === 'vitest' && TYPE_TEST.test(relativeFilePath);

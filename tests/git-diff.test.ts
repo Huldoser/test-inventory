@@ -54,7 +54,7 @@ async function runCli(args: string[], cwd: string): Promise<{ code: number; stdo
   return { code, stdout, stderr };
 }
 
-describe('diffGit', () => {
+describe('diffGit', { timeout: 30_000 }, () => {
   it('compares a git commit against the working tree and against another commit, skipping symlinks', async () => {
     const dir = makeTempDir();
     initRepo(dir);

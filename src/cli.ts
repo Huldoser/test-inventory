@@ -4,9 +4,16 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import type { Readable, Writable } from 'node:stream';
-import { buildAuditReport, evaluateAuditFailOn, evaluateDiffFailOn, formatAuditText } from './audit.ts';
+import {
+  buildAuditReport,
+  evaluateAuditFailOn,
+  evaluateDiffFailOn,
+  formatAuditText,
+  parseDiffFailOn,
+} from './audit.ts';
 import { readFailure } from './files.ts';
-import { initHooks, type HookTarget } from './hooks.ts';
+import { runHook } from './hook.ts';
+import { DEFAULT_HOOK_FAIL_ON, initHooks, type HookTarget } from './hooks.ts';
 import { runCommands, type PackageManager } from './run-commands.ts';
 import { checkFields, filterInventory, matcher, pickTestFields, type InventoryFilter } from './filter.ts';
 import {
@@ -28,21 +35,24 @@ import { formatDiffSarif, formatSarif } from './sarif.ts';
 import { scanWorkspace } from './workspace.ts';
 
 type OutputStream = Pick<Writable, keyof NodeJS.EventEmitter | 'errored' | 'write'>;
-type InputStream = Pick<Readable, typeof Symbol.asyncIterator>;
+type InputStream = Pick<Readable, typeof Symbol.asyncIterator> & { isTTY?: boolean };
 
 export interface Io {
   stdout: OutputStream;
   stderr: Pick<Writable, 'write'>;
   cwd: string;
-  /** Read for `--related -`. */
+  /** Read for `--related -`, and for what an agent tells its hook. */
   stdin?: InputStream;
+  /** Read for the project folder an agent names; without it, a hook looks in `cwd`. */
+  env?: Record<string, string | undefined>;
 }
 
 export const HELP = `Usage: test-inventory [glob...] [options]
        test-inventory audit [glob...] [--format text|json|sarif] [--fail-on <rules>] [--output file]
        test-inventory diff old.json new.json [--format json|markdown|sarif] [--fail-on <rules>] [--pretty] [--output file]
-       test-inventory diff --git <baseRef> [headRef] [--all] [scan options] [--format json|markdown|sarif] [--fail-on <rules>]
+       test-inventory diff --git <baseRef> [headRef | --staged] [--all] [scan options] [--format json|markdown|sarif] [--fail-on <rules>]
        test-inventory init-hooks [--target claude|cursor|gemini|git|all] [--fail-on <rules>] [--dry-run]
+       test-inventory hook <claude|cursor|gemini|git> [--root <dir>] [--fail-on <rules>]
 
 Lists the tests in the matching files as JSON, read from the source code without running them. Without globs, the
 test files are those the runner's configs in the root and the folders below it run, or for node:test and Bun those
@@ -102,6 +112,7 @@ const FLAGS: Record<string, string> = {
   'options.assertionHelpers': '--assertion-helper',
   'options.baseRef': '--git',
   'options.headRef': '--git',
+  'options.staged': '--staged',
   'options.packageManager': '--package-manager',
   'options.targets': '--target',
   'options.failOn': '--fail-on',
@@ -192,6 +203,7 @@ async function runDiff(argv: string[], io: Io): Promise<number> {
       strict: true,
       options: {
         git: { type: 'boolean' },
+        staged: { type: 'boolean' },
         all: { type: 'boolean' },
         pattern: { type: 'string', multiple: true },
         framework: { type: 'string' },
@@ -216,9 +228,9 @@ async function runDiff(argv: string[], io: Io): Promise<number> {
   if (values.help) {
     io.stdout.write(
       `Usage: test-inventory diff old.json new.json [--format json|markdown|sarif] [--fail-on <rules>] [--pretty] [--output file]
-       test-inventory diff --git <baseRef> [headRef] [--all] [--pattern <glob>] [--framework <name>] [--root <dir>] [--format json|markdown|sarif] [--fail-on <rules>] [--pretty] [--output file]
+       test-inventory diff --git <baseRef> [headRef | --staged] [--all] [--pattern <glob>] [--framework <name>] [--root <dir>] [--format json|markdown|sarif] [--fail-on <rules>] [--pretty] [--output file]
 
-Compares complete JSON inventories (single-runner or --all workspace scans), or scans git revisions directly with --git (comparing <baseRef> against the working tree, or against [headRef]).
+Compares complete JSON inventories (single-runner or --all workspace scans), or scans git revisions directly with --git (comparing <baseRef> against the working tree, the staged files with --staged, or [headRef]).
 `,
     );
     return FINISHED;
@@ -229,6 +241,7 @@ Compares complete JSON inventories (single-runner or --all workspace scans), or 
     return fail('--pretty indents JSON, so it does not go with --format markdown.');
   const failOnRules = values['fail-on']?.join(',');
   const hasScanOption =
+    values.staged !== undefined ||
     values.all !== undefined ||
     values.pattern !== undefined ||
     values.framework !== undefined ||
@@ -240,6 +253,7 @@ Compares complete JSON inventories (single-runner or --all workspace scans), or 
     values['test-package'] !== undefined ||
     values['assertion-helper'] !== undefined;
   let result;
+  let deletedFiles: string[] = [];
   if (values.git) {
     if (values.all && values.framework !== undefined) {
       return fail('--all scans every detected runner, so it does not go with --framework.');
@@ -251,43 +265,13 @@ Compares complete JSON inventories (single-runner or --all workspace scans), or 
       return fail('pass a base git ref, and optionally a head git ref: --git <baseRef> [headRef].');
     }
     try {
-      if (failOnRules !== undefined) {
-        // Validate fail-on categories up front before running git scans.
-        evaluateDiffFailOn(
-          {
-            schemaVersion: 1,
-            tool: { name: 'test-inventory', version: toolVersion },
-            frameworks: [],
-            beforeToolVersion: toolVersion,
-            afterToolVersion: toolVersion,
-            hashesComparable: true,
-            summary: {
-              added: 0,
-              removed: 0,
-              moved: 0,
-              renamed: 0,
-              bodyChanged: 0,
-              dependenciesChanged: 0,
-              newlySkipped: 0,
-              reEnabled: 0,
-              stateChanged: 0,
-              tagsChanged: 0,
-              assertionsWeakened: 0,
-              metadataChanged: 0,
-              changed: 0,
-              unchanged: 0,
-            },
-            diffs: [],
-            guardrails: [],
-            warnings: [],
-          },
-          failOnRules,
-        );
-      }
+      // A mistake in the categories shows before the revisions are scanned.
+      if (failOnRules !== undefined) parseDiffFailOn(failOnRules);
       if (values.all) {
         const gitResult = await diffWorkspaceGit({
           baseRef: positionals[0],
           headRef: positionals[1],
+          staged: values.staged,
           patterns: values.pattern,
           root: path.resolve(io.cwd, values.root ?? '.'),
           ignore: values.ignore ?? [],
@@ -297,10 +281,12 @@ Compares complete JSON inventories (single-runner or --all workspace scans), or 
           assertionHelpers: values['assertion-helper'],
         });
         result = gitResult.diff;
+        deletedFiles = gitResult.deletedFiles;
       } else {
         const gitResult = await diffGit({
           baseRef: positionals[0],
           headRef: positionals[1],
+          staged: values.staged,
           patterns: values.pattern,
           framework: values.framework as Framework | undefined,
           root: path.resolve(io.cwd, values.root ?? '.'),
@@ -312,6 +298,7 @@ Compares complete JSON inventories (single-runner or --all workspace scans), or 
           assertionHelpers: values['assertion-helper'],
         });
         result = gitResult.diff;
+        deletedFiles = gitResult.deletedFiles;
       }
     } catch (error) {
       if (error instanceof OptionsError) {
@@ -320,7 +307,7 @@ Compares complete JSON inventories (single-runner or --all workspace scans), or 
       return fail((error as Error).message);
     }
   } else {
-    if (hasScanOption) return fail('scan options such as --framework and --root require --git.');
+    if (hasScanOption) return fail('--staged and scan options such as --framework and --root require --git.');
     if (positionals.length !== 2) return fail('pass two inventory files: old.json new.json.');
     try {
       const inputs: (Inventory | WorkspaceInventory)[] = [];
@@ -349,12 +336,12 @@ Compares complete JSON inventories (single-runner or --all workspace scans), or 
       result = firstIsWorkspace
         ? diffWorkspace(inputs[0] as WorkspaceInventory, inputs[1] as WorkspaceInventory)
         : diffInventories(inputs[0] as Inventory, inputs[1] as Inventory);
-      if (failOnRules !== undefined) evaluateDiffFailOn(result, failOnRules);
+      if (failOnRules !== undefined) parseDiffFailOn(failOnRules);
     } catch (error) {
       return fail((error as Error).message);
     }
   }
-  const triggered = failOnRules !== undefined ? evaluateDiffFailOn(result, failOnRules) : [];
+  const triggered = failOnRules !== undefined ? evaluateDiffFailOn(result, failOnRules, { deletedFiles }) : [];
   const quiet = () => undefined;
   io.stdout.on('error', quiet);
   try {
@@ -503,7 +490,7 @@ function runInitHooks(argv: string[], io: Io): number {
     io.stdout.write(
       `Usage: test-inventory init-hooks [--target claude|cursor|gemini|git|all] [--root <dir>] [--fail-on <rules>] [--dry-run]
 
-Installs idempotent, fail-closed local test-integrity hooks for AI coding agents (Claude Code, Cursor, Gemini CLI) and/or Git pre-commit.
+Installs hooks that run test-inventory hook when an AI agent (Claude Code, Cursor, Gemini CLI) finishes an answer, and before a git commit. Hooks from an earlier version are replaced; others are kept.
 `,
     );
     return FINISHED;
@@ -519,39 +506,6 @@ Installs idempotent, fail-closed local test-integrity hooks for AI coding agents
   const failOn = values['fail-on']?.join(',');
 
   try {
-    if (failOn !== undefined) {
-      // Validate categories before writing hook files.
-      evaluateDiffFailOn(
-        {
-          schemaVersion: 1,
-          tool: { name: 'test-inventory', version: toolVersion },
-          frameworks: [],
-          beforeToolVersion: toolVersion,
-          afterToolVersion: toolVersion,
-          hashesComparable: true,
-          summary: {
-            added: 0,
-            removed: 0,
-            moved: 0,
-            renamed: 0,
-            bodyChanged: 0,
-            dependenciesChanged: 0,
-            newlySkipped: 0,
-            reEnabled: 0,
-            stateChanged: 0,
-            tagsChanged: 0,
-            assertionsWeakened: 0,
-            metadataChanged: 0,
-            changed: 0,
-            unchanged: 0,
-          },
-          diffs: [],
-          guardrails: [],
-          warnings: [],
-        },
-        failOn,
-      );
-    }
     const result = initHooks({
       root,
       targets: targets && targets.length > 0 ? targets : undefined,
@@ -571,11 +525,71 @@ Installs idempotent, fail-closed local test-integrity hooks for AI coding agents
   }
 }
 
+const HOOK_TARGETS: readonly string[] = ['claude', 'cursor', 'gemini', 'git'] satisfies HookTarget[];
+/** Where each agent says its project is, as it may run hooks in the folder it last worked in. */
+const PROJECT_FOLDERS: Record<HookTarget, string[]> = {
+  claude: ['CLAUDE_PROJECT_DIR'],
+  cursor: ['CURSOR_PROJECT_DIR', 'CLAUDE_PROJECT_DIR'],
+  gemini: ['GEMINI_PROJECT_DIR'],
+  git: [],
+};
+
+async function runHookCommand(argv: string[], io: Io): Promise<number> {
+  const target = argv[0] as HookTarget;
+  // An agent takes exit code 2 as an order to go on working, which a mistake in the command must not give.
+  const failed = target === 'git' || !HOOK_TARGETS.includes(target) ? FAILED : GATED;
+  const fail = (message: string) => {
+    io.stderr.write(`test-inventory hook: ${message}\nRun test-inventory hook --help for usage.\n`);
+    return failed;
+  };
+  let parsed;
+  try {
+    parsed = parseArgs({
+      args: argv,
+      allowPositionals: true,
+      strict: true,
+      options: {
+        root: { type: 'string' },
+        'fail-on': { type: 'string', multiple: true },
+        help: { type: 'boolean', short: 'h' },
+      },
+    });
+  } catch (error) {
+    return fail((error as Error).message);
+  }
+  const { values, positionals } = parsed;
+  if (values.help) {
+    io.stdout.write(
+      `Usage: test-inventory hook <claude|cursor|gemini|git> [--root <dir>] [--fail-on <rules>]
+
+Run by the hooks that init-hooks installs. For an agent, compares the working copy with the start of its session and sends each new finding back once, in the form that agent reads. For git, compares the staged files with the last commit, and exits with 1 to refuse the commit.
+`,
+    );
+    return FINISHED;
+  }
+  if (positionals.length !== 1 || !HOOK_TARGETS.includes(positionals[0])) {
+    return fail(`pass what runs the hook: ${HOOK_TARGETS.join(', ')}.`);
+  }
+  const project = PROJECT_FOLDERS[target].map((name) => io.env?.[name]).find((folder) => folder);
+  try {
+    const input = target === 'git' || !io.stdin || io.stdin.isTTY ? '' : await text(io.stdin);
+    const root = path.resolve(io.cwd, project ?? '.', values.root ?? '.');
+    const failOn = values['fail-on']?.join(',') ?? DEFAULT_HOOK_FAIL_ON;
+    const answer = await runHook({ target, root, failOn, input });
+    if (answer.stdout) await writeTo(io.stdout, answer.stdout);
+    if (answer.stderr) io.stderr.write(answer.stderr);
+    return answer.exitCode;
+  } catch (error) {
+    return fail((error as Error).message);
+  }
+}
+
 /** Runs the command line with the given arguments and streams. Resolves to the exit code. */
 export async function run(argv: string[], io: Io): Promise<number> {
   if (argv[0] === 'diff') return runDiff(argv.slice(1), io);
   if (argv[0] === 'audit') return runAudit(argv.slice(1), io);
   if (argv[0] === 'init-hooks') return runInitHooks(argv.slice(1), io);
+  if (argv[0] === 'hook') return runHookCommand(argv.slice(1), io);
   const fail = (message: string) => {
     io.stderr.write(`test-inventory: ${message}\nRun test-inventory --help for usage.\n`);
     return FAILED;

@@ -154,6 +154,9 @@ const WEAK_CHAI_METHODS = new Set([
   'instanceOf',
   'typeOf',
 ]);
+const THROW_MATCHERS = new Set(['toThrow', 'toThrowError', 'throw', 'throws', 'Throw']);
+const THROW_METHODS = new Set(['throws', 'throw', 'Throw', 'rejects']);
+const EXPECT_CALLS = new Set<Target>(['expect', 'expectAsync', 'expectCall', 'expectPoll', 'expectElement']);
 const CHAI_CHAIN = new Set([
   'to',
   'be',
@@ -439,6 +442,11 @@ function readExpectMatcherChain(
   return { baseTarget, baseCall: current, matcher, negated, asyncModifier };
 }
 
+function isEmptyObject(expression: Expression | undefined): boolean {
+  const node = expression && unwrap(expression);
+  return node?.type === 'ObjectExpression' && node.properties.length === 0;
+}
+
 function classifyExpectMatcher(
   call: CallExpression,
   values: Values,
@@ -458,7 +466,12 @@ function classifyExpectMatcher(
   ) {
     return { count: 0, weak: 0, vacuous: 1 };
   }
-  const weak = chain.negated ? WEAK_NEGATED_MATCHERS.has(chain.matcher) : WEAK_POSITIVE_MATCHERS.has(chain.matcher);
+  const weak = chain.negated
+    ? WEAK_NEGATED_MATCHERS.has(chain.matcher)
+    : WEAK_POSITIVE_MATCHERS.has(chain.matcher) ||
+      // Any error at all passes `toThrow()`, and any object passes `toMatchObject({})`.
+      (THROW_MATCHERS.has(chain.matcher) && call.arguments.length === 0) ||
+      (chain.matcher === 'toMatchObject' && isEmptyObject(expected));
   return { count: 0, weak: weak ? 1 : 0, vacuous: 0 };
 }
 
@@ -504,7 +517,8 @@ function classifyAssertCall(
   ) {
     return { count: 1, weak: 0, vacuous: 1 };
   }
-  return { count: 1, weak: WEAK_CHAI_METHODS.has(method) ? 1 : 0, vacuous: 0 };
+  const weak = WEAK_CHAI_METHODS.has(method) || (THROW_METHODS.has(method) && call.arguments.length < 2);
+  return { count: 1, weak: weak ? 1 : 0, vacuous: 0 };
 }
 
 function isCustomAssertionHelper(call: CallExpression, helpers?: ReadonlySet<string>): boolean {
@@ -615,13 +629,7 @@ export function classifyAssertionCall(
 ): AssertionClassification {
   if (call.optional) return NONE;
   const api = classifyTarget(call.callee, values, scopes, extraPackages);
-  if (
-    api === 'expect' ||
-    api === 'expectAsync' ||
-    api === 'expectCall' ||
-    api === 'expectPoll' ||
-    api === 'expectElement'
-  ) {
+  if (EXPECT_CALLS.has(api)) {
     return { count: 1, weak: 0, vacuous: isBareDiscardedParent(parent) ? 1 : 0 };
   }
   if (api === 'nodeAssert') return classifyAssertCall(null, call, values, scopes);
@@ -635,6 +643,16 @@ export function classifyAssertionCall(
     return { count: 1, weak: 0, vacuous: 0 };
   }
   return classifyExpectMatcher(call, values, scopes, extraPackages);
+}
+
+/** Whether a call is `expect(value)` itself, or a form of it such as `expect.soft(value)`. */
+export function isExpectCall(
+  call: CallExpression,
+  values: Values,
+  scopes: readonly Node[],
+  extraPackages?: ReadonlySet<string>,
+): boolean {
+  return EXPECT_CALLS.has(classifyTarget(call.callee, values, scopes, extraPackages));
 }
 
 /** Whether a call returns a promise from a recognized async assertion that must be awaited or returned. */

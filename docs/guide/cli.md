@@ -8,10 +8,10 @@ This page describes scan options, followed by file and version detection. For an
 [troubleshooting](/guide/troubleshooting).
 
 To audit every detected runner and uncollected test file on disk in a human-readable scorecard, run `test-inventory audit`
-(with optional `--fail-on <rules>` to exit with code `1` on findings). To install fail-closed local hooks for Claude Code,
-Cursor, Gemini CLI and/or Git `pre-commit`, run `test-inventory init-hooks`. To compare saved scans or git revisions, use
+(with optional `--fail-on <rules>` to exit with code `1` on findings). To check what an AI agent or a commit does to the
+tests, [install hooks](#audit-and-local-hooks) with `test-inventory init-hooks`. To compare saved scans or git revisions, use
 `test-inventory diff old.json new.json` (for either single-runner or `--all` workspace JSON scans) or
-`test-inventory diff --git <baseRef> [headRef] [--all] [--fail-on <rules>]`. It takes `--format json` (default),
+`test-inventory diff --git <baseRef> [headRef | --staged] [--all] [--fail-on <rules>]`. It takes `--format json` (default),
 `--format markdown` or `--format sarif`, `--pretty` for JSON/SARIF, and `--output` (`-o`). See
 [Compare inventories](/guide/diff).
 
@@ -162,19 +162,22 @@ newline-delimited JSON, such as DuckDB, take one line at a time. Each line has a
 
 `--format sarif` writes a [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html) JSON log
 compatible with GitHub Code Scanning and IDE SARIF viewers. On a scan, it reports focused (`.only`) tests, vacuous
-assertions, unawaited async assertions, fixed waits and sleeps, empty active tests, active tests without recognized
+assertions, unawaited async assertions, assertions that can't fail their test, fixed waits and sleeps, empty active tests, active tests without recognized
 assertions, uncollected test files (`file-not-run`), and scan errors. On `test-inventory diff`, `--format sarif` reports
-newly focused tests, newly skipped tests, removed tests, weakened assertions, added or introduced unawaited async
-assertions, added or increased fixed waits, and added vacuous, empty or assertionless tests. Combine with `--pretty` for
+newly focused tests, newly skipped tests, removed tests, tests newly expected to fail, raised retries, weakened
+assertions, added or introduced unawaited async or ineffective assertions, added or increased fixed waits, and added vacuous, empty or assertionless tests. Combine with `--pretty` for
 indented output.
 
 ## Exit codes
 
-| Code | When                                                                              |
-| ---- | --------------------------------------------------------------------------------- |
-| 0    | The command finished without triggered `--fail-on` gates.                         |
-| 1    | At least one `--fail-on` category matched findings in `audit` or `diff`.          |
-| 2    | The arguments were invalid, the output could not be written, or the scan crashed. |
+| Code | When                                                                                                     |
+| ---- | -------------------------------------------------------------------------------------------------------- |
+| 0    | The command finished without triggered `--fail-on` gates.                                                |
+| 1    | At least one `--fail-on` category matched findings in `audit` or `diff`, or `hook git` refuses a commit. |
+| 2    | The arguments were invalid, the output could not be written, or the scan crashed.                        |
+
+`hook claude`, `hook cursor` and `hook gemini` answer their agent on standard output with exit code 0, and exit with 1
+when they can't run, as these agents take 2 as an order to go on working.
 
 These are the exit codes ESLint uses. A reader that stops early, as `| head` does, is not an error. Globs that match no
 files are not an error either: the output is an empty inventory with a `no-files-matched` warning, and one line on
@@ -194,13 +197,28 @@ node -e "if (require('./inventory.json').summary.onlyCount > 0) process.exit(1)"
 
 `test-inventory audit` discovers every supported test runner under `--root`, checks candidate test files on disk against
 collected files, and prints a concise terminal scorecard (`--format text`, or `--format json` / `--format sarif`) covering
-uncollected test files, `.only` focus, unawaited async assertions, vacuous assertions, empty or assertionless active
-tests, disabled tests without reasons, fixed sleeps and scanner errors.
+uncollected test files, `.only` focus, unawaited async assertions, vacuous assertions, assertions that can't fail their
+test, empty or assertionless active tests, disabled tests without reasons, fixed sleeps and scanner errors. When a config
+can't be read without running it, the test files of its package are listed apart (`unknownFiles` in JSON): the scan can't
+tell whether they run, so they don't count as `uncollected`.
 
-`test-inventory init-hooks` configures idempotent, fail-closed local hooks for Claude Code (`.claude/settings.json`),
-Cursor (`.cursor/hooks.json`), Gemini CLI (`.gemini/settings.json`) and/or Git `pre-commit` (`.husky/pre-commit` or
-`.git/hooks/pre-commit`). Pass `--target claude|cursor|gemini|git|all` (auto-detected by default), `--fail-on <rules>`
-and `--dry-run`.
+`test-inventory init-hooks` installs hooks for Claude Code (`.claude/settings.json`), Cursor (`.cursor/hooks.json`),
+Gemini CLI (`.gemini/settings.json`) and git's `pre-commit` (in `.husky`, or the hook folder git uses, also in a linked
+worktree or with `core.hooksPath`). Pass `--target claude|cursor|gemini|git|all` (auto-detected by default),
+`--fail-on <rules>` to look for other [findings](/guide/diff#findings-that-can-hide-a-failure), and `--dry-run`. It
+replaces the hooks an earlier version installed and keeps every other hook. It writes nothing when one of them can't be
+installed.
+
+The hooks run `test-inventory hook <claude|cursor|gemini|git> [--root <dir>] [--fail-on <rules>]`:
+
+- For an agent, it notes the working copy when a session starts. When the agent finishes an answer, it compares the
+  working copy with that start, so a change the agent already committed counts too. Each finding goes back to the agent
+  once: it can undo the change, or keep it and tell you why. The scan is skipped when nothing but docs or styles changed.
+- For git, it compares the staged files with the last commit and refuses the commit while there is a finding.
+  `git commit --no-verify` skips it.
+
+What a session started from is kept in `.git/test-inventory`, away from your index and objects, and removed after two
+weeks.
 
 ## Framework
 

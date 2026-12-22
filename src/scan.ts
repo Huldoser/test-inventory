@@ -254,6 +254,7 @@ export async function scan(options: ScanOptions): Promise<Inventory> {
 
   const readerFor = sharedModuleResolvers.get(checked) ?? moduleResolver(root);
   const graph = new DependencyGraph(root, framework);
+  const helperWaits = new WeakMap();
   const exports = new ExportedValues();
   const configs = new Configs(root, framework, readerFor, rules);
   const registering = new Map<string, PlaywrightSelection>();
@@ -353,6 +354,7 @@ export async function scan(options: ScanOptions): Promise<Inventory> {
       titleThresholds: framework === 'vitest' ? titleThresholds(placement, rules) : undefined,
       graph,
       exports,
+      helperWaits,
       runsWith,
       snapshotFiles: { ...snapshotFiles, moved: runsWith.moved },
       testPackages,

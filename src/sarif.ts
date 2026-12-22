@@ -64,6 +64,13 @@ const SCAN_RULES: SarifRule[] = [
     defaultConfiguration: { level: 'warning' },
   },
   {
+    id: 'test-inventory/ineffective-assertion',
+    shortDescription: {
+      text: 'Test contains an assertion that cannot fail it: after a return, in a branch that never runs, or in a try that ignores the error.',
+    },
+    defaultConfiguration: { level: 'warning' },
+  },
+  {
     id: 'test-inventory/fixed-wait',
     shortDescription: { text: 'Test uses a fixed wait or sleep call that can slow suites or cause timing flakes.' },
     defaultConfiguration: { level: 'note' },
@@ -122,6 +129,21 @@ const DIFF_RULES: SarifRule[] = [
     id: 'test-inventory/diff-unawaited-assertion',
     shortDescription: { text: 'Test added or introduced an unawaited async assertion.' },
     defaultConfiguration: { level: 'warning' },
+  },
+  {
+    id: 'test-inventory/diff-ineffective-assertion',
+    shortDescription: { text: 'Test added an assertion that cannot fail it.' },
+    defaultConfiguration: { level: 'warning' },
+  },
+  {
+    id: 'test-inventory/diff-expected-to-fail',
+    shortDescription: { text: 'Test was newly marked as expected to fail, so it passes while the code is broken.' },
+    defaultConfiguration: { level: 'warning' },
+  },
+  {
+    id: 'test-inventory/diff-retries-raised',
+    shortDescription: { text: 'Test retries were raised, which can hide a flaky failure.' },
+    defaultConfiguration: { level: 'note' },
   },
   {
     id: 'test-inventory/diff-fixed-wait',
@@ -256,6 +278,17 @@ function scanResultsFor(inventory: Inventory): SarifResult[] {
         ),
       );
     }
+    if (test.ineffectiveAssertionCount > 0) {
+      const noun = test.ineffectiveAssertionCount === 1 ? 'assertion' : 'assertions';
+      results.push(
+        testResult(
+          'test-inventory/ineffective-assertion',
+          'warning',
+          `Test has ${test.ineffectiveAssertionCount} ${noun} that cannot fail it: ${test.fullName}`,
+          test,
+        ),
+      );
+    }
     if (hasFixedWait(test.fixedWaits)) {
       results.push(
         testResult(
@@ -361,6 +394,17 @@ function diffResultsFor(change: TestChange, hashesComparable: boolean): SarifRes
         ),
       );
     }
+    if (after.ineffectiveAssertionCount > 0) {
+      const noun = after.ineffectiveAssertionCount === 1 ? 'assertion' : 'assertions';
+      out.push(
+        testResult(
+          'test-inventory/diff-ineffective-assertion',
+          'warning',
+          `Added test has ${after.ineffectiveAssertionCount} ${noun} that cannot fail it: ${after.fullName}`,
+          after,
+        ),
+      );
+    }
     if (hasFixedWait(after.fixedWaits)) {
       out.push(
         testResult(
@@ -430,6 +474,36 @@ function diffResultsFor(change: TestChange, hashesComparable: boolean): SarifRes
         'test-inventory/diff-unawaited-assertion',
         'warning',
         `Test introduced unawaited async assertions (${before.unawaitedAssertionCount} -> ${after.unawaitedAssertionCount}): ${after.fullName}`,
+        after,
+      ),
+    );
+  }
+  if (hashesComparable && after.ineffectiveAssertionCount > before.ineffectiveAssertionCount) {
+    out.push(
+      testResult(
+        'test-inventory/diff-ineffective-assertion',
+        'warning',
+        `Test has more assertions that cannot fail it (${before.ineffectiveAssertionCount} -> ${after.ineffectiveAssertionCount}): ${after.fullName}`,
+        after,
+      ),
+    );
+  }
+  if (after.state === 'expectedToFail' && before.state !== after.state) {
+    out.push(
+      testResult(
+        'test-inventory/diff-expected-to-fail',
+        'warning',
+        `Test is now expected to fail: ${after.fullName}`,
+        after,
+      ),
+    );
+  }
+  if (before.retriesConfigText === null && (after.retries ?? 0) > (before.retries ?? 0)) {
+    out.push(
+      testResult(
+        'test-inventory/diff-retries-raised',
+        'note',
+        `Test retries were raised (${before.retries ?? 0} -> ${after.retries}): ${after.fullName}`,
         after,
       ),
     );

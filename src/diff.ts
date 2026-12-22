@@ -1,3 +1,4 @@
+import { assertionsWeakened, isDisabled, without } from './assertion-diff.ts';
 import { diffInventoryGuardrails } from './guardrails.ts';
 import { checkInventory, checkWorkspaceInventory } from './inventory-input.ts';
 import { FRAMEWORKS, majorMinor, OptionsError } from './options.ts';
@@ -72,6 +73,8 @@ const CLASSIFIED = new Set([
   'isTodo',
   'isExpectedToFail',
   'isNotLoaded',
+  // It follows the body and the helpers it calls, which have kinds of their own.
+  'specificAssertions',
 ]);
 
 /** Stable object-key order makes saved JSON comparisons independent of how a client serialized objects. */
@@ -115,6 +118,8 @@ function changed(before: TestRecord, after: TestRecord, hashesComparable: boolea
             'weakAssertionCount',
             'vacuousAssertionCount',
             'unawaitedAssertionCount',
+            'ineffectiveAssertionCount',
+            'specificAssertions',
           ].includes(key))
       )
         return false;
@@ -132,15 +137,17 @@ function changed(before: TestRecord, after: TestRecord, hashesComparable: boolea
 }
 
 /**
- * Versions at or above `0.18.0` with a standard `x.y.z` release tag share the same canonical AST/dependency hash format
- * until a future hash-breaking epoch is added here, so patch/minor upgrades keep rename and assertion diffing active.
+ * Versions at or above `0.20.0` with a standard `x.y.z` release tag share the same canonical AST/dependency hash format
+ * and list `specificAssertions`, until a future epoch is added here, so patch/minor upgrades keep rename and assertion
+ * diffing active. Versions 0.18 and 0.19 share theirs, without `specificAssertions`.
  */
 function hashGeneration(version: string): string {
   const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
   if (!match) return `exact:${version}`;
   const [, majorText, minorText] = match;
   const parsed = majorMinor(`${majorText}.${minorText}`);
-  if (parsed && (parsed[0] > 0 || parsed[1] >= 18)) return 'epoch:0.18';
+  if (parsed && (parsed[0] > 0 || parsed[1] >= 20)) return 'epoch:0.20';
+  if (parsed && parsed[1] >= 18) return 'epoch:0.18';
   return `exact:${version}`;
 }
 
@@ -148,22 +155,20 @@ function areHashesComparable(beforeVersion: string, afterVersion: string): boole
   return beforeVersion === afterVersion || hashGeneration(beforeVersion) === hashGeneration(afterVersion);
 }
 
-function specificAssertions(test: TestRecord): number {
-  return test.assertionCount - test.weakAssertionCount - test.vacuousAssertionCount;
-}
-
-function assertionsWeakened(before: TestRecord, after: TestRecord): boolean {
-  if (before.assertionCount > 0 && after.assertionCount === 0) return true;
-  if (after.vacuousAssertionCount > before.vacuousAssertionCount) return true;
-  if (after.unawaitedAssertionCount > before.unawaitedAssertionCount) return true;
-  if (after.weakAssertionCount > before.weakAssertionCount && specificAssertions(after) < specificAssertions(before)) {
-    return true;
-  }
-  return (
-    specificAssertions(before) >= 2 &&
-    specificAssertions(after) > 0 &&
-    specificAssertions(after) * 2 <= specificAssertions(before)
-  );
+/** What the tests of each file check now and didn't before, leaving out tests that don't run. */
+function newAssertions(
+  pairs: readonly { before: TestRecord; after: TestRecord }[],
+  added: Iterable<TestRecord>,
+): Map<string, string[]> {
+  const byFile = new Map<string, string[]>();
+  const add = (after: TestRecord, before: readonly string[]) => {
+    if (isDisabled(after)) return;
+    const found = without(after.specificAssertions, before);
+    byFile.set(after.relativeFilePath, [...(byFile.get(after.relativeFilePath) ?? []), ...found]);
+  };
+  for (const { before, after } of pairs) add(after, before.specificAssertions);
+  for (const test of added) add(test, []);
+  return byFile;
 }
 
 function kindsOf(
@@ -171,25 +176,25 @@ function kindsOf(
   after: TestRecord,
   fields: (keyof TestRecord)[],
   hashesComparable: boolean,
+  moved: string[] | undefined,
 ): ChangeKind[] {
   const kinds: ChangeKind[] = [];
   if (fields.includes('relativeFilePath')) kinds.push('moved');
   if (before.title !== after.title || stable(before.suitePath) !== stable(after.suitePath)) kinds.push('renamed');
   if (fields.includes('bodyHash')) kinds.push('bodyChanged');
   if (fields.includes('dependencyHash') || fields.includes('dependencyGlobs')) kinds.push('dependenciesChanged');
-  const disabled = (test: TestRecord) => ['skip', 'fixme', 'todo'].includes(test.state);
   const runnable = (test: TestRecord) => ['active', 'expectedToFail'].includes(test.state);
   const disabledUnderDifferentConditions =
-    before.isConditional !== after.isConditional && disabled(before) && disabled(after);
-  if ((runnable(before) && disabled(after)) || (disabledUnderDifferentConditions && !after.isConditional)) {
+    before.isConditional !== after.isConditional && isDisabled(before) && isDisabled(after);
+  if ((runnable(before) && isDisabled(after)) || (disabledUnderDifferentConditions && !after.isConditional)) {
     kinds.push('newlySkipped');
   }
-  if ((disabled(before) && runnable(after)) || (disabledUnderDifferentConditions && after.isConditional)) {
+  if ((isDisabled(before) && runnable(after)) || (disabledUnderDifferentConditions && after.isConditional)) {
     kinds.push('reEnabled');
   }
   if (fields.includes('state')) kinds.push('stateChanged');
   if (fields.includes('tags')) kinds.push('tagsChanged');
-  if (hashesComparable && assertionsWeakened(before, after)) kinds.push('assertionsWeakened');
+  if (hashesComparable && assertionsWeakened(before, after, moved)) kinds.push('assertionsWeakened');
   if (fields.some((field) => !CLASSIFIED.has(field))) kinds.push('metadataChanged');
   return kinds;
 }
@@ -236,9 +241,10 @@ export function diffInventories(before: Inventory, after: Inventory): InventoryD
     [...KINDS, 'changed', 'unchanged'].map((kind) => [kind, 0]),
   ) as InventoryDiff['summary'];
   const changes: TestChange[] = [];
+  const moved = newAssertions(pairs, right);
   for (const { before, after, match } of pairs) {
     const changedFields = changed(before, after, hashesComparable);
-    const kinds = kindsOf(before, after, changedFields, hashesComparable);
+    const kinds = kindsOf(before, after, changedFields, hashesComparable, moved.get(after.relativeFilePath));
     if (kinds.length === 0) summary.unchanged++;
     else {
       summary.changed++;

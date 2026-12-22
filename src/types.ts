@@ -515,6 +515,17 @@ export interface TestRecord {
   vacuousAssertionCount: Count;
   /** Recognized async assertions called as bare statements without `await`, `return` or promise handling. */
   unawaitedAssertionCount: Count;
+  /**
+   * Recognized assertions that can't fail the test: after a `return` or `throw`, in a branch such as `if (false)`, or
+   * in a `try` whose `catch` ignores the error. A `try` in a loop isn't counted, as that is how a retry is written.
+   */
+  ineffectiveAssertionCount: Count;
+  /**
+   * What the test checks, in its body and the project helpers it calls: for each assertion that isn't weak, vacuous or
+   * ineffective, its matcher and a hash of its code, as `not.toBe:1f0c9a3e`. A call to a helper the scan can't follow
+   * is listed when its name says it checks something, as `expectFilled():8d21b7c4`.
+   */
+  specificAssertions: string[];
   /** Calls of `expect()`, `expect.soft()` and `expect.poll()` written in the body, each counted once. */
   expectCount: Count;
   /** Vitest `expect.assertions(n)` in the body. */
