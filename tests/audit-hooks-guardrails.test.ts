@@ -77,7 +77,7 @@ async function runCli(
   return { code, stdout, stderr };
 }
 
-describe('monorepo configs, LRU module cache, tsconfig extends and adapter testPackages', () => {
+describe('monorepo configs, module cache, tsconfig extends and adapter testPackages', () => {
   it('discovers sub-package Jest configs and node:test scripts without sweeping sibling Vitest packages', async () => {
     const root = project({
       'package.json': JSON.stringify({
@@ -126,7 +126,7 @@ describe('monorepo configs, LRU module cache, tsconfig extends and adapter testP
     expect(tied.summary.testCount).toBe(1);
   });
 
-  it('evicts oldest entries in moduleResolver LRU cache and follows extended tsconfigs for vitest/globals', async () => {
+  it('follows extended tsconfigs for vitest/globals', async () => {
     const root = project({
       'package.json': JSON.stringify({ devDependencies: { vitest: '5.0.5' } }),
       'tsconfig.base.json': '// Base compiler settings\n{ "compilerOptions": { "types": ["vitest/globals"] } }\n',
@@ -136,9 +136,6 @@ describe('monorepo configs, LRU module cache, tsconfig extends and adapter testP
       'packages/orders/tsconfig.json': '{ "extends": "../../tsconfig.base" }\n',
       'packages/orders/vitest.config.ts': "export default { test: { include: ['**/*.test.ts'] } };\n",
       'packages/orders/fill.test.ts': "describe('fills', () => { it('matches resting ask', () => {}); });\n",
-      'src/a.ts': 'export const a = 1;\n',
-      'src/b.ts': 'export const b = 2;\n',
-      'src/c.ts': 'export const c = 3;\n',
     });
 
     const inv = await scan({ root, framework: 'vitest' });
@@ -156,13 +153,20 @@ describe('monorepo configs, LRU module cache, tsconfig extends and adapter testP
       framework: 'vitest',
     });
     expect(loopInv.diagnostics.some((d) => d.code === 'globals-not-enabled')).toBe(true);
+  });
 
-    const resolveFrom = moduleResolver(root, 2)(path.join(root, 'packages/orders/fill.test.ts'));
-    expect('code' in resolveFrom('../../src/a.ts')).toBe(true);
-    expect('code' in resolveFrom('../../src/a.ts')).toBe(true); // refresh LRU hit
-    expect('code' in resolveFrom('../../src/b.ts')).toBe(true);
-    expect('code' in resolveFrom('../../src/c.ts')).toBe(true); // evicts oldest
-    expect('code' in resolveFrom('../../src/b.ts')).toBe(true);
+  it('reads each module once, however many a scan reads', () => {
+    const desks = Array.from({ length: 1000 }, (_, index) => `desk${index}`);
+    const root = project(
+      Object.fromEntries(desks.map((desk) => [`src/${desk}.ts`, `export const name = '${desk}';\n`])),
+    );
+    const readerFor = moduleResolver(root);
+    const read = readerFor(path.join(root, 'src/blotter.test.ts'));
+    const first = desks.map((desk) => read(`./${desk}`));
+    // What the scan knows of a module hangs on its object, so a second one would double the memory it takes.
+    const again = readerFor(path.join(root, 'src/fills.test.ts'));
+    expect(desks.filter((desk, index) => again(`./${desk}`) !== first[index])).toEqual([]);
+    expect(first[0]).toMatchObject({ relativeFilePath: 'src/desk0.ts' });
   });
 
   it('forwards testPackages to Cypress, Jasmine and WebdriverIO-Jasmine adapters', async () => {
