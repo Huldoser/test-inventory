@@ -19,7 +19,7 @@ jobs:
   retry:
     if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 8
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       actions: write # to re-run the failed jobs
     steps:
@@ -32,16 +32,28 @@ jobs:
           IGNORED: '["ci", "Scan public projects"]'
         run: |
           jobs="repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100"
-          gh api --paginate "$jobs" |
-            jq -r --argjson ignored "$IGNORED" '.jobs[]
-              | select(.conclusion != "success" and .conclusion != "skipped")
-              | select(.name as $name | $ignored | index($name) | not)
-              | "\(if (.name | test("macos"; "i")) and .conclusion == "cancelled" and (.runner_name // "") == "" and (.steps | length) == 0
-                   then "stuck" else "failed" end)\t\(.name)"' > not-passed.txt
+          # GitHub's API fails now and then. A failed call must neither end the job nor pass for an empty list.
+          for delay in 10 20 40 80 stop; do
+            gh api --paginate "$jobs" > jobs.json && break
+            [ "$delay" != stop ] || exit 1
+            sleep "$delay"
+          done
+          jq -r --argjson ignored "$IGNORED" '.jobs[]
+            | select(.conclusion != "success" and .conclusion != "skipped")
+            | select(.name as $name | $ignored | index($name) | not)
+            | "\(if (.name | test("macos"; "i")) and .conclusion == "cancelled" and (.runner_name // "") == "" and (.steps | length) == 0
+                 then "stuck" else "failed" end)\t\(.name)"' jobs.json > not-passed.txt
           cat not-passed.txt
           if [ ! -s not-passed.txt ] || grep -q '^failed' not-passed.txt; then
             echo "Nothing to retry: no job is stuck, or a job failed on its own."
             exit 0
           fi
           while IFS=$'\t' read -r _ job; do echo "::notice::No runner took $job"; done < not-passed.txt
-          gh run rerun "$RUN_ID" --failed --repo "$GITHUB_REPOSITORY"
+          for delay in 10 20 40 80 stop; do
+            gh run rerun "$RUN_ID" --failed --repo "$GITHUB_REPOSITORY" && break
+            [ "$delay" != stop ] || exit 1
+            sleep "$delay"
+            # A request that ended in an error may still have started the next attempt.
+            latest=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq .run_attempt) || latest=$ATTEMPT
+            [ "$latest" -le "$ATTEMPT" ] || break
+          done
