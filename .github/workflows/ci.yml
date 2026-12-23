@@ -392,11 +392,16 @@ jobs:
           IGNORED: Scan public projects
         run: |
           jobs="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100"
-          gh api --paginate "$jobs" |
-            jq -r --arg ignored "$IGNORED" '.jobs[]
-              | select(.name != "ci" and .name != $ignored)
-              | select(.conclusion != "success" and .conclusion != "skipped")
-              | "\(.name): \(.conclusion // .status)"' > not-passed.txt
+          # GitHub's API fails now and then. A failed call must neither end the job nor pass for an empty list.
+          for delay in 10 20 40 80 stop; do
+            gh api --paginate "$jobs" > jobs.json && break
+            [ "$delay" != stop ] || exit 1
+            sleep "$delay"
+          done
+          jq -r --arg ignored "$IGNORED" '.jobs[]
+            | select(.name != "ci" and .name != $ignored)
+            | select(.conclusion != "success" and .conclusion != "skipped")
+            | "\(.name): \(.conclusion // .status)"' jobs.json > not-passed.txt
           if [ -s not-passed.txt ]; then
             while read -r job; do echo "::error::Not passed: $job"; done < not-passed.txt
             exit 1
