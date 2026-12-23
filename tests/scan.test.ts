@@ -2332,13 +2332,13 @@ describe('scanSource options', () => {
     },
   );
 
-  it('rejects a long invalid version quickly', () => {
+  it('rejects a long invalid version in time linear in its length', () => {
+    const frameworkVersion = `1.2${'-a'.repeat(50_000)}!`;
     const started = performance.now();
-    const frameworkVersion = `1.2${'-a'.repeat(5_000)}!`;
     expect(() =>
       scanSource({ code: '', relativeFilePath: 'a.test.ts', framework: 'vitest', frameworkVersion }),
     ).toThrow(TypeError);
-    expect(performance.now() - started).toBeLessThan(100);
+    expect(performance.now() - started).toBeLessThan(1_000);
   });
 });
 
