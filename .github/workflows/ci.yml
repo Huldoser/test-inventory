@@ -4,9 +4,6 @@ on:
   pull_request:
   push:
     branches: [main]
-  # Weekly, so full cross-platform, runner-version and corpus checks run even without pushes to main.
-  schedule:
-    - cron: '17 6 * * 1'
   workflow_dispatch:
 
 permissions:
@@ -19,7 +16,7 @@ concurrency:
 
 jobs:
   # On pull requests, docs-only changes skip heavy test/compare jobs and code changes run a trimmed PR matrix.
-  # Pushes to main, weekly schedules and manual runs execute the full cross-platform and runner-version matrices.
+  # Pushes to main and manual runs execute the full cross-platform and runner-version matrices.
   changes:
     name: Select checks and matrix
     runs-on: ubuntu-latest
@@ -352,7 +349,7 @@ jobs:
           VERSION: ${{ matrix.version }}
         run: npm run compare -- "$FRAMEWORK" "$VERSION"
 
-  # It clones over the network, so it runs on main, weekly schedules and manual dispatches rather than every PR,
+  # It clones over the network, so it runs on main and manual dispatches rather than every PR,
   # and shows in the summary without blocking a merge.
   corpus:
     name: Scan public projects
