@@ -10,7 +10,15 @@ import {
   type StringLiteral,
   type VariableDeclarator,
 } from 'oxc-parser';
-import { childNodes, isFunctionNode, isReference, propertyKey, unwrap, type FunctionNode } from './ast.ts';
+import {
+  childNodes,
+  isFunctionNode,
+  isReference,
+  isStringLiteral,
+  propertyKey,
+  unwrap,
+  type FunctionNode,
+} from './ast.ts';
 import type { ConfigGap, RunsWith } from './config-dependencies.ts';
 import type { Extraction, Frame, PendingSuite, PendingTest, Scope } from './extract.ts';
 import { exportName, parseModule } from './frameworks/bindings.ts';
@@ -42,6 +50,14 @@ interface Module {
   imports: Map<string, Unit[]>;
   /** The module each specifier names, as a barrel's `export *` is searched once for every name imported through it. */
   reads: Map<string, ReturnType<ModuleReader>>;
+}
+
+/** The title of a test or a describe when it is written in place, which changes nothing about what runs. */
+function writtenTitle(call: CallExpression): Span[] {
+  const title = call.arguments.at(0);
+  const isWritten =
+    title?.type === 'TemplateLiteral' ? title.expressions.length === 0 : title !== undefined && isStringLiteral(title);
+  return title && isWritten ? [title] : [];
 }
 
 /** Code to hash, with the scopes around each node, so that the names it uses can be followed to their declarations. */
@@ -1891,7 +1907,7 @@ export function fileDependencies(
           moduleOf(suite.frame),
           [suite.call, ...bodyNodes(fn).filter(isLoadCode)],
           // Offsets in another file could match these by chance.
-          [fn, ...callback, ...suite.cuts, ...(suite.frame === main ? registered : [])],
+          [fn, ...callback, ...writtenTitle(suite.call), ...suite.cuts, ...(suite.frame === main ? registered : [])],
           types,
         ),
         ...registering(suite.registeredBy),
@@ -1959,12 +1975,7 @@ export function fileDependencies(
   return (test) => {
     let own = calls.get(test.call);
     if (!own) {
-      const firstArg = test.call.arguments.at(0);
-      const titleCut =
-        firstArg?.type === 'Literal' && typeof firstArg.value === 'string'
-          ? [{ start: firstArg.start, end: firstArg.end }]
-          : [];
-      own = graph.unit(moduleOf(test.frame), [test.call], titleCut, types);
+      own = graph.unit(moduleOf(test.frame), [test.call], writtenTitle(test.call), types);
       calls.set(test.call, own);
     }
     const roots = [own];

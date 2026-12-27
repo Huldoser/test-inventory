@@ -270,7 +270,10 @@ describe('diffFindings', () => {
     const at = (inventory: Inventory, version: string) => ({ ...inventory, tool: { ...inventory.tool, version } });
     const weak = vitest('expect(1).toBe(1);');
     expect(of(at(vitest(PRICE), '0.19.0'), at(weak, '0.20.0'))).toEqual([]);
-    expect(of(at(vitest(PRICE), '0.20.0'), at(weak, '0.21.3'))).toHaveLength(2);
+    // From 0.21 a describe's title is no longer part of the dependency hash.
+    expect(of(at(vitest(PRICE), '0.20.0'), at(weak, '0.21.0'))).toEqual([]);
+    expect(of(at(vitest(PRICE), '0.20.0'), at(weak, '0.20.4'))).toHaveLength(2);
+    expect(of(at(vitest(PRICE), '0.21.0'), at(weak, '0.22.3'))).toHaveLength(2);
     const focused = { ...weak, tests: weak.tests.map((test) => ({ ...test, isOnly: true })) };
     expect(of(at(vitest(PRICE), '0.19.0'), at(focused, '0.20.0'))).toEqual([
       'focused: The test is focused with .only, so others may not run.',

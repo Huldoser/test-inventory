@@ -276,7 +276,7 @@
     {
       "id": "047203d4d29d16d6",
       "bodyHash": "83a3ac3d958d687e",
-      "dependencyHash": "1f7feb8cdf8c58b6",
+      "dependencyHash": "d12c010bd9c3b8c7",
       "dependencies": [
         "packages/broker-gateway/src/rate-limiter.test.ts",
         "packages/broker-gateway/src/rate-limiter.ts",
@@ -381,7 +381,7 @@
     {
       "id": "ea6139d1991d0f87",
       "bodyHash": "3b9902a556ea1b87",
-      "dependencyHash": "76c2026c25980469",
+      "dependencyHash": "8dff35d11910922c",
       "dependencies": [
         "packages/broker-gateway/src/rate-limiter.test.ts",
         "packages/broker-gateway/src/rate-limiter.ts",
@@ -486,7 +486,7 @@
     {
       "id": "2ec3d46885c8b3a4",
       "bodyHash": "c950dd19fc895be4",
-      "dependencyHash": "7b35ecbb1c1a3976",
+      "dependencyHash": "95a8db428ba62348",
       "dependencies": [
         "packages/market-data/src/quote-cache.test.ts",
         "packages/market-data/src/quote-cache.ts",
@@ -591,7 +591,7 @@
     {
       "id": "147dc22efd2f062b",
       "bodyHash": "ada5417ab5376678",
-      "dependencyHash": "b4be2a5b90abed02",
+      "dependencyHash": "caa32cdfac6b8111",
       "dependencies": [
         "packages/market-data/src/quote-cache.test.ts",
         "packages/market-data/src/quote-cache.ts",
@@ -696,7 +696,7 @@
     {
       "id": "267dff365856f75a",
       "bodyHash": "30c90f821cc2a9f4",
-      "dependencyHash": "23f7907eaac8e076",
+      "dependencyHash": "47a320484a1e9b35",
       "dependencies": [
         "packages/market-data/src/quote-cache.test.ts",
         "packages/market-data/src/quote-cache.ts",
@@ -801,7 +801,7 @@
     {
       "id": "5ef54d96cc0d0245",
       "bodyHash": "10f801f6af5fba70",
-      "dependencyHash": "296d7a97c6d163fc",
+      "dependencyHash": "fbf2f5ae55f2bd02",
       "dependencies": [
         "packages/risk/src/exposure.test.ts",
         "packages/risk/src/exposure.ts",
@@ -908,7 +908,7 @@
     {
       "id": "d4469ed724b030be",
       "bodyHash": "77f5307323b21463",
-      "dependencyHash": "99d52a2981db42e4",
+      "dependencyHash": "f94d05e151b5b936",
       "dependencies": [
         "packages/risk/src/exposure.test.ts",
         "packages/risk/src/exposure.ts",
@@ -1014,7 +1014,7 @@
     {
       "id": "287e1941fecee816",
       "bodyHash": null,
-      "dependencyHash": "0073a58efede58c9",
+      "dependencyHash": "95721174c831f970",
       "dependencies": [
         "packages/risk/src/exposure.test.ts",
         "packages/risk/vitest.config.ts",
