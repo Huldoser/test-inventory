@@ -128,6 +128,13 @@ const affected = filterInventory(inventory, { related: ['pages/orders-blotter.ts
 for (const { command, caveat } of runCommands(affected)) console.log(caveat ?? '', command);
 ```
 
+The commands start with `npx`. `packageManager: 'auto'` takes the package manager from the nearest lockfile, in `root` or
+a folder above it, as the command line does:
+
+```ts
+runCommands(affected, { packageManager: 'auto', root: 'packages/web' });
+```
+
 ## diffInventories
 
 Compares two complete saved inventories, matching tests by id and body hash. See [Compare inventories](/guide/diff)
@@ -205,7 +212,9 @@ for (const { category, relativeFilePath, message } of diffFindings(diff, { delet
 ## formatSarif and formatDiffSarif
 
 Formats static scan findings (`formatSarif`) or diff regressions (`formatDiffSarif`) as a SARIF 2.1.0 JSON object ready
-for GitHub Code Scanning or IDE SARIF viewers.
+for GitHub Code Scanning or IDE SARIF viewers. `formatSarif()` takes a scan of one runner or a workspace, or the report of
+`auditWorkspace()`, which also has the test files no runner collects. `formatDiffSarif()` takes the `deletedFiles` that
+`diffGit()` returns, as `diffFindings()` does.
 
 <!-- types: formatSarif, formatDiffSarif, SarifLog, SarifRule, SarifResult, SarifLocation, SarifLevel -->
 
@@ -213,10 +222,10 @@ for GitHub Code Scanning or IDE SARIF viewers.
 
 `auditWorkspace()` scans all detected runners and candidate test files on disk to build an `AuditReport`,
 `formatAuditText()` formats the human-readable scorecard, `evaluateAuditFailOn()` / `evaluateDiffFailOn()` evaluate
-`--fail-on` gates, and `initHooks()` installs [local hooks](/guide/cli#audit-and-local-hooks) for Claude Code, Cursor,
+`--fail-on` gates, `parseDiffFailOn()` reads and checks the categories of a diff gate, and `initHooks()` installs [local hooks](/guide/cli#audit-and-local-hooks) for Claude Code, Cursor,
 Gemini CLI and git's `pre-commit`.
 
-<!-- types: auditWorkspace, buildAuditReport, formatAuditText, evaluateAuditFailOn, evaluateDiffFailOn, AuditReport, initHooks, InitHooksOptions, InitHooksResult -->
+<!-- types: auditWorkspace, buildAuditReport, formatAuditText, evaluateAuditFailOn, evaluateDiffFailOn, parseDiffFailOn, AuditReport, initHooks, InitHooksOptions, InitHooksResult -->
 
 ## Inventory
 
@@ -241,10 +250,12 @@ import schema from 'test-inventory/schema/v1.json' with { type: 'json' };
 import diffSchema from 'test-inventory/schema/diff-v1.json' with { type: 'json' };
 import workspaceSchema from 'test-inventory/schema/workspace-v1.json' with { type: 'json' };
 import workspaceDiffSchema from 'test-inventory/schema/workspace-diff-v1.json' with { type: 'json' };
+import auditSchema from 'test-inventory/schema/audit-v1.json' with { type: 'json' };
 ```
 
 It is also published at [huldoser.github.io/test-inventory/schema/v1.json](https://huldoser.github.io/test-inventory/schema/v1.json),
-the URL in its `$id`. The diff and workspace schemas are published at
+the URL in its `$id`. The diff, workspace and audit schemas are published at
 [schema/diff-v1.json](https://huldoser.github.io/test-inventory/schema/diff-v1.json),
-[schema/workspace-v1.json](https://huldoser.github.io/test-inventory/schema/workspace-v1.json) and
-[schema/workspace-diff-v1.json](https://huldoser.github.io/test-inventory/schema/workspace-diff-v1.json).
+[schema/workspace-v1.json](https://huldoser.github.io/test-inventory/schema/workspace-v1.json),
+[schema/workspace-diff-v1.json](https://huldoser.github.io/test-inventory/schema/workspace-diff-v1.json) and
+[schema/audit-v1.json](https://huldoser.github.io/test-inventory/schema/audit-v1.json).

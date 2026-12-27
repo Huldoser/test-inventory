@@ -103,7 +103,8 @@ written.
 
 ## Checked in CI
 
-On every pull request, CI scans the fixture projects in the repository and compares the inventory with Playwright 1.31,
+On every push to `main`, CI scans the fixture projects in the repository and compares the inventory with every version
+listed here; a pull request compares the oldest and the newest of each runner. They are Playwright 1.31,
 1.41, 1.42, 1.63, 1.64, 1.65 and 1.66, Vitest 1.6, 2.1, 3.0 and 5.1, Jest 27.5, 28.1, 29.7 and 30.5, Mocha 10.8 and 12.0,
 Jasmine 3.99, 4.6 and 7.1, Cypress 10.11, 11.2, 12.17, 13.17 and 16.6, WebdriverIO 7.40, 8.46, 9.33 and 10.2, node:test
 on Node.js 22.24, 24.24 and 26.15, and Bun 1.2.23, 1.3.14 and 1.4.5. Playwright lists the tests with `--list`; Vitest

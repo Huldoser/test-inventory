@@ -2,7 +2,7 @@
 
 Find skipped tests, catch pull requests that weaken your test suite, and get the runner commands for tests a git diff can affect, without running the suite.
 
-test-inventory parses Playwright, Vitest, Jest, Mocha, Jasmine, Cypress, WebdriverIO, node:test and Bun test files and configs from source. It needs no browsers, no build and no runner setup. CI checks the output against all 9 runners and scans 24 public repositories (69,127 tests across 7,095 files) on every pull request with zero parse errors: see [real projects](https://huldoser.github.io/test-inventory/guide/real-projects) and [runner comparisons](https://huldoser.github.io/test-inventory/guide/runners).
+test-inventory parses Playwright, Vitest, Jest, Mocha, Jasmine, Cypress, WebdriverIO, node:test and Bun test files and configs from source. It needs no browsers, no build and no runner setup. CI checks the output against all 9 runners and scans 24 public repositories (69,127 tests across 7,095 files) on every push to main with zero parse errors: see [real projects](https://huldoser.github.io/test-inventory/guide/real-projects) and [runner comparisons](https://huldoser.github.io/test-inventory/guide/runners).
 
 Documentation: [huldoser.github.io/test-inventory](https://huldoser.github.io/test-inventory/) · [Framework guides](https://huldoser.github.io/test-inventory/frameworks/)
 
@@ -143,11 +143,11 @@ const todo = inventory.tests.filter((test) => test.isTodo).map((test) => test.fu
 const commands = runCommands(filterInventory(inventory, { related: ['src/orders/pricing.ts'] }));
 ```
 
-`scanWorkspace()`, `auditWorkspace()` and `discoverRunners()` scan and audit multi-runner workspaces in one call, `initHooks()` installs hooks for AI agents and git's `pre-commit`, `scanSource()` scans one file in memory without reading from disk, `diffInventories()` and `diffWorkspace()` compare saved scans, `diffGit()` and `diffWorkspaceGit()` compare git revisions directly (including config, script and workflow guardrail checks), `diffFindings()` lists the changes that can hide a failure, and `formatSarif()` / `formatDiffSarif()` produce SARIF 2.1.0 logs. JSON Schemas are exported as `test-inventory/schema/v1.json`, `test-inventory/schema/diff-v1.json`, `test-inventory/schema/workspace-v1.json` and `test-inventory/schema/workspace-diff-v1.json`.
+`scanWorkspace()`, `auditWorkspace()` and `discoverRunners()` scan and audit multi-runner workspaces in one call, `initHooks()` installs hooks for AI agents and git's `pre-commit`, `scanSource()` scans one file in memory without reading from disk, `diffInventories()` and `diffWorkspace()` compare saved scans, `diffGit()` and `diffWorkspaceGit()` compare git revisions directly (including config, script and workflow guardrail checks), `diffFindings()` lists the changes that can hide a failure, and `formatSarif()` / `formatDiffSarif()` produce SARIF 2.1.0 logs. JSON Schemas are exported as `test-inventory/schema/v1.json`, `test-inventory/schema/diff-v1.json`, `test-inventory/schema/workspace-v1.json`, `test-inventory/schema/workspace-diff-v1.json` and `test-inventory/schema/audit-v1.json`.
 
 **Requirements:** Node.js 22.12 or newer on Linux, macOS or Windows. Supports Playwright 1.31+, Vitest 1.0+, Jest 27.0+, Mocha 10.0+, Jasmine 3.0+, Cypress 10.0+, WebdriverIO 7.0+, node:test 22.0+ and Bun 1.2.23+.
 
-## AI agents (MCP)
+## AI agents (MCP and plugin)
 
 [test-inventory-mcp](https://github.com/Huldoser/test-inventory-mcp) gives coding agents six unified workspace-first tools (`test_summary`, `find_tests`, `get_tests`, `scan_diagnostics`, `diff_tests` and `get_run_commands`) to summarize tests across runners, inspect skip reasons, diff your branch or working tree against a git ref (`diff_tests`), and get run commands for changed files.
 
@@ -156,6 +156,17 @@ In Claude Code, from your project folder:
 ```sh
 claude mcp add --scope project test-inventory -- npx -y test-inventory-mcp@latest
 ```
+
+This repository is also a Claude Code plugin with a skill that tells the agent when and how to use the command line, and the skill installs into other agents too:
+
+```sh
+claude plugin marketplace add Huldoser/test-inventory
+claude plugin install test-inventory@test-inventory-plugins
+
+npx skills add Huldoser/test-inventory
+```
+
+`npx test-inventory init-hooks` installs hooks for Claude Code, Cursor, Gemini CLI and git that hand an agent the changes that weaken its tests, and refuse a `git commit --no-verify`.
 
 Setup for Cursor, VS Code and other clients is in [test-inventory-mcp](https://github.com/Huldoser/test-inventory-mcp#setup) and the [AI agents guide](https://huldoser.github.io/test-inventory/guide/agents).
 

@@ -64,6 +64,8 @@ See [query recipes](/guide/recipes) for other inventory queries.
 ## Configuration and limits
 
 The scan reads the root `wdio.conf.js`, `.ts`, `.mjs`, `.mts`, `.cjs` or `.cts`, using its `config` export.
+When the root has none, it reads those in the folders below, such as `apps/web/wdio.conf.ts`, each as a project started
+in its own folder.
 The config's `framework` selects Mocha (the default) or Jasmine. Their syntax is part of WebdriverIO support;
 use the matching syntax link below. Cucumber feature files are not read and that selection is reported.
 

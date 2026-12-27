@@ -1,15 +1,16 @@
 ---
-description: The open-source test suites CI scans at pinned commits on every pull request.
+description: The open-source test suites CI scans at pinned commits on every push to main.
 ---
 
 # Real projects
 
-CI scans the test suites of well-known open-source projects at pinned commits on every pull request, and a few of
+CI scans the test suites of well-known open-source projects at pinned commits on every push to `main`, and a few of
 them were checked against the runners' own lists. `npm run corpus` repeats the scans; the list of projects is in
 [`tests/compare/corpus.json`](https://github.com/Huldoser/test-inventory/blob/main/tests/compare/corpus.json),
 with the number of files and tests each scan found. A scan fails when it finds fewer, when a file gets a
 `parse-error` or `internal-error`, or when a file calls `test`, `it` or `describe` but gets neither a test record nor
-an error that says why. The projects that use Vitest are also listed with Vitest's static parser and compared with
+an error that says why. Finding the runners of each checkout, as `--all` and `audit` do, must work too. A failed scan
+doesn't block a merge, but no release is made after one. The projects that use Vitest are also listed with Vitest's static parser and compared with
 the scan, as described in [Compared with the runners](/guide/runners#checked-in-ci).
 
 ## Scans

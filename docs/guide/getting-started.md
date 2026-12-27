@@ -92,8 +92,8 @@ Before acting on the numbers:
 
 ## Supported runners
 
-Minimum supported versions (see [checked in CI](/guide/runners#checked-in-ci) for the exact versions compared against
-real runners on every pull request):
+Minimum supported versions (see [checked in CI](/guide/runners#checked-in-ci) for the exact versions CI compares
+with the real runners):
 
 - [Playwright](/frameworks/playwright): Playwright 1.31 or newer (includes [Gherkin features with playwright-bdd](/frameworks/playwright#gherkin-features-with-playwright-bdd)).
 - [Vitest](/frameworks/vitest): Vitest 1.0 or newer.

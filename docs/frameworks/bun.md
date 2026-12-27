@@ -63,7 +63,9 @@ See [query recipes](/guide/recipes) for other inventory queries.
 
 ## Configuration and limits
 
-The scan reads the root `bunfig.toml` `[test]` table. Without it, files have no config.
+The scan reads the root `bunfig.toml` `[test]` table. Without it, files have no config,
+unless a folder below the root has a `bunfig.toml` with that table and no script in the root's `package.json` runs
+`bun test`: it then applies to its own folder.
 Explicit globs count as files given to `bun test`. A path filter on a package.json script's `bun test` command line, as
 `bun test tests/orders`, is not applied: the scan lists every file Bun would find, while Bun runs only those whose path
 contains the filter. Supported settings include `root`, `pathIgnorePatterns`,

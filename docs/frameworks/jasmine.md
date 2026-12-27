@@ -59,7 +59,10 @@ See [query recipes](/guide/recipes) for other inventory queries.
 
 ## Configuration and limits
 
-The scan reads `spec/support/jasmine.mjs` from Jasmine 5, then `.json` or `.js`, in the root.
+The scan reads `spec/support/jasmine.mjs` from Jasmine 5, then `.json` or `.js`, in the root, else a
+`jasmine.json`, which Jasmine reads when `--config` names it.
+When the root has none, it reads those in the folders below, such as `apps/api/spec/support/jasmine.json`, each as a
+project started in its own folder.
 Without a config it selects no files unless files are explicitly supplied, as Karma and Angular supply them.
 Scan globs replace `spec_files`; `JASMINE_CONFIG_PATH` and the runner's `--config` are not read.
 

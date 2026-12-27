@@ -74,7 +74,7 @@ The list sorts by the current file, full name and id, using the previous record 
 | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `added`, `removed`                   | No matching record on the other side.                                                                                                                                                                                                                                                                                                           |
 | `moved`, `renamed`                   | A matched test changed file, or changed title or suite path.                                                                                                                                                                                                                                                                                    |
-| `bodyChanged`, `dependenciesChanged` | The corresponding hash changed, or the test reaches a different group of module patterns. Plain string literal title renames leave `dependencyHash` unchanged; dynamic or imported title expressions remain tracked.                                                                                                                            |
+| `bodyChanged`, `dependenciesChanged` | The corresponding hash changed, or the test reaches a different group of module patterns. Renaming a test or a describe whose title is a string, or a template without expressions, leaves `dependencyHash` unchanged; computed or imported titles remain tracked.                                                                              |
 | `newlySkipped`, `reEnabled`          | Active or expected-to-fail became skip, fixme or todo, or the reverse. Conditions remain in the records; this does not prove the condition held.                                                                                                                                                                                                |
 | `stateChanged`, `tagsChanged`        | The declared state or the set of tags changed.                                                                                                                                                                                                                                                                                                  |
 | `assertionsWeakened`                 | The test checks less than before: it lost a specific assertion that no other test of its file took over, or gained a vacuous, unawaited or [ineffective](/reference/output) one. Replacing several assertions by one that checks a whole value, such as `toEqual()`, by a loop or by a helper doesn't count, nor does a changed expected value. |
@@ -97,9 +97,17 @@ When `--git` scans git trees directly, it inspects candidate test files on disk,
 coverage thresholds, `forbidOnly` settings and `.github/workflows/*.yml` files so tests quietly hidden via config or
 script edits are surfaced alongside test-record diffs.
 
+- Coverage thresholds are compared for each scope: global ones, those of a glob, and a Vitest `100: true`. One that is
+  removed, or becomes a value the scan can't read, counts as lowered. In `package.json`, only the `jest`, `c8` and `nyc`
+  keys are read.
+- A workflow is weaker when it has fewer steps that run tests, unless another workflow gained them, when a job or a step
+  is switched off with `if: false`, or when a job or a test step gets `continue-on-error: true`.
+- A test file counts as excluded when no runner collects it any more. Files `.gitignore` leaves out are not looked at.
+
 ## Findings that can hide a failure
 
-`--fail-on` takes these categories, separated by commas, or `any` for all of them:
+`--fail-on` takes these categories, separated by commas, or `any` for all of them. `parseDiffFailOn()` reads such a
+list the same way in the [library](/guide/library#auditworkspace-and-inithooks):
 
 | Category              | What it finds                                                                                               |
 | --------------------- | ----------------------------------------------------------------------------------------------------------- |
@@ -118,17 +126,26 @@ script edits are surfaced alongside test-record diffs.
 | `uncollected`         | A test file no runner config collects any more.                                                             |
 | `guardrails`          | Every entry of `guardrails`, uncollected files included.                                                    |
 
-A removed test isn't a finding when it was already disabled, when its assertions or a test with its title are now in
-another test, when a table or loop took its place, when the file checks as much as before, or when code it depends on was
-deleted with it. `changes` and `summary.removed` still list every removal.
+A removed test isn't a finding when:
+
+- it was already disabled;
+- its assertions, or a test with its title that checks as much, are now in another test;
+- a table or a loop, or a new check of a whole value such as `toEqual()`, took its place in the file;
+- it had no specific assertion, and its file has as many tests and assertions as before;
+- the code it tested was deleted with it: the module its file is named after, as `src/fees.ts` or `src/fees/index.ts` for
+  `fees.test.ts`, or without one, all the modules it depends on. Deleting one of several, or a helper of the tests, isn't
+  enough.
+
+An unrelated new test in the same file doesn't make up for it. `changes` and `summary.removed` still list every removal.
+SARIF output leaves out the same removals.
 
 A diff can't tell whether a changed expected value or a new mock is right, as that depends on what the code should do.
 Review those yourself.
 
 ## Hash compatibility and incomplete scans
 
-Hashes are comparable across releases within the same canonical hash epoch: `0.20.0` and newer `x.y.z` releases, or
-`0.18.0` to `0.19.0`. Across epochs, the diff still
+Hashes are comparable across releases within the same canonical hash epoch: `0.21.0` and newer `x.y.z` releases, the
+`0.20.x` releases, or `0.18.0` to `0.19.0`. Across epochs, the diff still
 matches ids and compares state, tags and other metadata, but disables hash comparisons and rename matching, sets
 `hashesComparable: false`, and adds a warning.
 
@@ -140,7 +157,8 @@ matching the complete schema v1 format are refused. Complete records saved befor
 
 Use `diffInventories(before, after)`, `diffWorkspace(before, after)`, `diffGit(options)`, `diffWorkspaceGit(options)`,
 `formatDiffMarkdown(diff)`, `formatDiffSarif(diff)` and `diffFindings(diff)` from the library. Neither mutates the inventories.
-The [library reference](/guide/library#diffinventories) includes their types. The diff formats have their own schemas,
+The [library reference](/guide/library#diffinventories) includes their types. Pass the `deletedFiles` of a git diff to
+`formatDiffSarif()` and `diffFindings()`, so that a test deleted with its code isn't reported. The diff formats have their own schemas,
 exported as `test-inventory/schema/diff-v1.json` and `test-inventory/schema/workspace-diff-v1.json`; `schemaVersion: 1`
 in a diff refers to those formats, not the inventory format.
 
