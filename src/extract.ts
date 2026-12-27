@@ -3,6 +3,7 @@ import {
   classifyAssertionCall,
   classifyChaiPropertyAssertion,
   isAsyncAssertionCall,
+  TRANSPARENT_WRAPPERS,
 } from './assertion-call.ts';
 import { assertionNamedCall, cannotFail, isRepeated, specificAssertion } from './assertion-evidence.ts';
 import {
@@ -360,7 +361,7 @@ interface Deferred {
 
 /** Where an assertion is, as the calls that lead to it tell. */
 interface AssertionPlace {
-  /** Whether it counts towards the test's assertions. */
+  /** Whether it still has to be counted, as one in a function written in the test's body was when that was read. */
   counts: boolean;
   /** Whether it runs again for each item of a list. */
   repeated: boolean;
@@ -923,7 +924,7 @@ class Walker {
         if (context.test && !context.quiet && !context.inUncalledFunction) {
           const classified = classifyChaiPropertyAssertion(
             node,
-            this.parents.at(-2),
+            this.parents.slice(0, -1),
             this.frame.values,
             this.scopes,
             this.options.testPackages,
@@ -1175,7 +1176,8 @@ class Walker {
           ...context,
           isInFunction: true,
           inUncalledFunction:
-            Boolean(context.inUncalledFunction) || (context.test !== null && node.type === 'FunctionDeclaration'),
+            Boolean(context.inUncalledFunction) ||
+            (context.test !== null && isNeverRun(node, this.parents.slice(0, -1), context.test.body)),
           helper: helper ?? context.helper,
           registration: undefined,
           guards: helper ? [] : context.guards,
@@ -2503,7 +2505,7 @@ class Walker {
       this.scopes,
       this.options.testPackages,
       this.options.assertionHelpers,
-      this.parents[this.parents.length - 2],
+      this.parents.slice(0, -1),
     );
     test.assertionCount += classified.count;
     test.weakAssertionCount += classified.weak;
@@ -2851,30 +2853,35 @@ class Walker {
 
   /**
    * Follows the project helpers a test calls (same file or local imports), with cycle and call-budget bounds, so that
-   * moving assertions into a helper keeps what the test checks. Their counts are added only to a test that writes no
-   * assertion itself, as `assertionCount` is about the body.
+   * moving assertions into a helper keeps what the test checks. They add to `assertionCount` only in a test that writes
+   * no assertion itself, as that is about the body, while one that always passes or isn't awaited counts in any test.
    */
   private countHelperAssertions(body: FunctionNode, test: PendingTest): void {
-    const visited = new Set<Node>();
+    const visited = new Map<Node, Frame>();
     const counts = test.assertionCount === 0;
     let calls = 0;
     const inspectFunction = ({ fn, frame }: Callee, place: AssertionPlace | null): void => {
       const countAssertions = place !== null;
       if (visited.has(fn) || visited.size > MAX_DEPTH || calls >= MAX_CALLS) return;
-      visited.add(fn);
+      // A function written inside one that was read, other than a declaration, was counted with it.
+      const isCounted =
+        isFunctionNode(fn) &&
+        [...visited].some(([outer, at]) => at === frame && outer.start <= fn.start && fn.end <= outer.end);
+      const isNew = countAssertions && !isCounted;
+      visited.set(fn, frame);
       if (countAssertions) calls++;
       const scopes: Node[] = [...(countAssertions ? this.scopeChain(fn, frame) : this.scopes), fn];
       const around: Node[] = [];
-      const walk = (node: Node, parent: Node | null): void => {
-        if (node.type === 'FunctionDeclaration') return;
+      const walk = (node: Node): void => {
+        if (isNeverRun(node, around, fn)) return;
         const pushed = isScopeNode(node);
         if (pushed) scopes.push(node);
-        if (countAssertions && counts) {
+        if (isNew) {
           if (node.type === 'ExpressionStatement') {
             this.countDiscardedAsyncAssertions(node.expression, test, frame, scopes);
           } else if (node.type === 'MemberExpression') {
-            const chai = classifyChaiPropertyAssertion(node, parent, frame.values, scopes, this.options.testPackages);
-            test.weakAssertionCount += chai.weak;
+            const chai = classifyChaiPropertyAssertion(node, around, frame.values, scopes, this.options.testPackages);
+            if (counts) test.weakAssertionCount += chai.weak;
             test.vacuousAssertionCount += chai.vacuous;
           } else if (node.type === 'CallExpression') {
             const classified = classifyAssertionCall(
@@ -2883,10 +2890,12 @@ class Walker {
               scopes,
               this.options.testPackages,
               this.options.assertionHelpers,
-              parent,
+              around,
             );
-            test.assertionCount += classified.count;
-            test.weakAssertionCount += classified.weak;
+            if (counts) {
+              test.assertionCount += classified.count;
+              test.weakAssertionCount += classified.weak;
+            }
             test.vacuousAssertionCount += classified.vacuous;
             this.inspectForEachCallback(node, test, frame, scopes);
           }
@@ -2894,24 +2903,24 @@ class Walker {
         if (node.type === 'CallExpression') {
           const target = this.waitHelper(unwrap(node.callee), frame, scopes);
           const { testPackages, assertionHelpers } = this.options;
-          if (classifyAssertionCall(node, frame.values, scopes, testPackages, assertionHelpers, parent).count > 0) {
-            if (place) this.recordAssertion(node, around, test, frame, scopes, place);
+          if (classifyAssertionCall(node, frame.values, scopes, testPackages, assertionHelpers, around).count > 0) {
+            if (place) this.recordAssertion(node, around, test, frame, scopes, { ...place, counts: isNew });
           } else {
             const ignored = (place?.ignored ?? false) || cannotFail(node, around, alwaysLeaves);
             const named = target || ignored ? null : assertionNamedCall(node);
             if (named !== null) test.specificAssertions.push(named);
             if (target) {
               const repeated = (place?.repeated ?? false) || isRepeated(around);
-              inspectFunction(target, { counts, repeated, ignored });
+              inspectFunction(target, { counts: true, repeated, ignored });
             }
           }
         }
         around.push(node);
-        for (const child of childNodes(node)) walk(child, node);
+        for (const child of childNodes(node)) walk(child);
         around.pop();
         if (pushed) scopes.pop();
       };
-      walk(fn.body as Node, fn);
+      walk(fn.body as Node);
     };
     inspectFunction({ fn: body, frame: this.frame }, null);
     if (counts && test.assertionCount > 0) test.hasAssertionCall = true;
@@ -3362,4 +3371,21 @@ function usesImport(fn: FunctionNode, program: Program, at: Span): boolean {
   const uses = (node: Node): boolean =>
     (node.type === 'Identifier' && names.has(node.name)) || childNodes(node).some(uses);
   return uses(fn.body as Node);
+}
+
+/**
+ * Whether a function written in a test or a helper runs only when it is called by its name, given the nodes around it:
+ * a declaration, whose calls are followed, a function kept in a constant that nothing in `body` uses, or one that is a
+ * statement of its own. Any other may be called by what it is given to.
+ */
+function isNeverRun(node: Node, around: readonly Node[], body: Node | null): boolean {
+  if (node.type === 'FunctionDeclaration') return true;
+  if (!isFunctionNode(node)) return false;
+  const parent = around.findLast((item) => !TRANSPARENT_WRAPPERS.has(item.type));
+  if (parent?.type === 'ExpressionStatement') return true;
+  if (parent?.type !== 'VariableDeclarator' || parent.id.type !== 'Identifier' || !body) return false;
+  const { name } = parent.id;
+  const uses = (item: Node): boolean =>
+    item !== parent && ((item.type === 'Identifier' && item.name === name) || childNodes(item).some(uses));
+  return !uses(body);
 }

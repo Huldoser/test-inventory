@@ -114,7 +114,7 @@ const tryPrice = (order) => { try { ${PRICE} } catch {} };
     expect(both.specificAssertions).toHaveLength(3);
     expect(vitest(`tryPrice(order); ${PRICE}`, helpers).tests[0]).toMatchObject({
       assertionCount: 1,
-      ineffectiveAssertionCount: 0,
+      ineffectiveAssertionCount: 1,
     });
     expect(vitest('tryPrice(order);', helpers).tests[0]).toMatchObject({
       assertionCount: 1,

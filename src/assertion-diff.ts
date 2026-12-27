@@ -32,10 +32,16 @@ export function without(items: readonly string[], others: readonly string[]): st
   });
 }
 
+/** Whether an assertion fingerprint uses a whole-value matcher such as `toEqual` or `toMatchSnapshot`. */
+export function isWholeValueAssertion(assertion: string): boolean {
+  const matcher = assertion.slice(0, assertion.lastIndexOf(':')).replace(/^each\./, '');
+  return WHOLE_VALUE.has(matcher.replace(/^.*?\bto\./, ''));
+}
+
 /** Whether one assertion can replace several: it checks a whole value, runs in a loop, or is a helper's. */
 function standsForSeveral(assertion: string): boolean {
   const matcher = assertion.slice(0, assertion.lastIndexOf(':'));
-  return matcher.startsWith('each.') || matcher.endsWith('()') || WHOLE_VALUE.has(matcher.replace(/^.*?\bto\./, ''));
+  return matcher.startsWith('each.') || matcher.endsWith('()') || isWholeValueAssertion(assertion);
 }
 
 export function isDisabled(test: TestRecord): boolean {
