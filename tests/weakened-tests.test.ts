@@ -109,6 +109,21 @@ describe('changes that weaken a test', SLOW, () => {
       'guardrails',
     ],
     ['lowering the coverage it needs', () => edit('lines: 90', 'lines: 40', 'vitest.config.ts'), 'guardrails'],
+    [
+      'putting an unrelated test in its place',
+      () =>
+        edit(
+          REJECTS,
+          `  test('knows its symbols', () => {\n    expect(fillOrder({ symbol: 'MSFT', limit: 1 }).symbol).toBe('MSFT');\n  });\n`,
+        ),
+      'removed',
+    ],
+    [
+      'moving its checks into a function nothing calls',
+      () => edit(STATUS + PRICE + SYMBOL, `    const later = () => {\n${STATUS}${PRICE}${SYMBOL}    };\n`),
+      'assertions-weakened',
+    ],
+    ['leaving out the matcher', () => edit(".toThrow('limit')", '.not'), 'assertions-weakened, vacuous'],
     ['raising the retries', () => edit('test: {', 'test: { retry: 5,', 'vitest.config.ts'), 'retries-raised'],
   ])('finds %s', async (_name, change, categories) => {
     expect(await found(change())).toBe(categories);
@@ -226,6 +241,98 @@ describe('changes that keep what the tests check', SLOW, () => {
   it('finds nothing in the removal of a test that did not run', async () => {
     const root = repository({ ...FILES, [SPEC]: TESTS.replace("test('rejects", "test.skip('rejects") });
     write(root, edit(REJECTS, ''));
+    expect((await runCli(['diff', '--git', 'HEAD', '--all', '--fail-on', 'removed'], root)).code).toBe(0);
+  });
+});
+
+describe('a test whose code is deleted too', SLOW, () => {
+  const imports = (names: string, from: string) => `import { ${names} } from '${from}';\n`;
+  const check = (call: string) => `test('charges ${call}', () => { expect(${call}()).toBe(1); });\n`;
+  const code = (name: string, before = '') => `${before}export const ${name} = () => 1;\n`;
+  const VITEST = "import { expect, test } from 'vitest';\n";
+
+  /** The `removed` findings after deleting files, as the hook, the CLI and SARIF give them. */
+  async function removed(files: Record<string, string>, ...deleted: string[]): Promise<number> {
+    const root = repository({ 'package.json': JSON.stringify(PACKAGE), 'vitest.config.ts': CONFIG, ...files });
+    write(root, Object.fromEntries(deleted.map((file) => [file, null])));
+    const gate = await runCli(['diff', '--git', 'HEAD', '--all', '--fail-on', 'removed'], root);
+    const sarif = await runCli(['diff', '--git', 'HEAD', '--all', '--format', 'sarif'], root);
+    const count = sarif.stdout.split('"ruleId":"test-inventory/diff-removed-test"').length - 1;
+    expect(gate.code).toBe(count === 0 ? 0 : 1);
+    return count;
+  }
+
+  it('is not missed when its module, or all it covered, is gone', async () => {
+    const spec = 'tests/fees.test.ts';
+    const test = `${VITEST}${imports('fee', '../src/fees')}${check('fee')}`;
+    expect(await removed({ [spec]: test, 'src/fees.ts': code('fee') }, spec, 'src/fees.ts')).toBe(0);
+    // Its module still needs another one that stays, or is a folder with an index.
+    const rates = { 'src/rates.ts': code('rate') };
+    const usesRates = code('fee', imports('rate', './rates'));
+    expect(await removed({ [spec]: test, 'src/fees.ts': usesRates, ...rates }, spec, 'src/fees.ts')).toBe(0);
+    const inFolder = code('fee', imports('rate', '../rates'));
+    expect(await removed({ [spec]: test, 'src/fees/index.ts': inFolder, ...rates }, spec, 'src/fees/index.ts')).toBe(0);
+    // Named after none of its modules, it goes with all of them.
+    const flow = `${VITEST}${imports('fee', '../src/fees')}${imports('rate', '../src/rates')}${check('fee')}${check('rate')}`;
+    const both = { 'tests/checkout.test.ts': flow, 'src/fees.ts': code('fee'), ...rates };
+    expect(await removed(both, 'tests/checkout.test.ts', 'src/fees.ts', 'src/rates.ts')).toBe(0);
+    expect(await removed(both, 'tests/checkout.test.ts', 'src/fees.ts')).toBe(1);
+  });
+
+  it('is missed when only something its module leads to is gone, or a helper of the tests', async () => {
+    const spec = 'tests/orders.test.ts';
+    const test = `${VITEST}${imports('order', '../src')}${check('order')}`;
+    const barrel = {
+      'src/index.ts': "export * from './orders';\nexport * from './quotes';\n",
+      'src/orders.ts': code('order', imports('quote', './quotes')),
+      'src/quotes.ts': code('quote'),
+    };
+    expect(await removed({ [spec]: test, ...barrel }, spec, 'src/quotes.ts')).toBe(1);
+    expect(await removed({ [spec]: test, ...barrel }, spec, 'src/orders.ts')).toBe(0);
+    const helped = `${VITEST}${imports('desk', './desk')}${check('desk')}`;
+    expect(await removed({ [spec]: helped, 'tests/desk.ts': code('desk') }, spec, 'tests/desk.ts')).toBe(1);
+    // A barrel is all there is.
+    const only = { [spec]: `${VITEST}${imports('fee', '../src')}${check('fee')}`, 'src/index.ts': code('fee') };
+    expect(await removed(only, spec, 'src/index.ts')).toBe(0);
+  });
+
+  it('is missed less when it only checked that something is there', async () => {
+    const spec = 'tests/orders.test.ts';
+    const opens = "  test('opens the desk', () => { expect(fillOrder).toBeDefined(); });\n";
+    const closes = "  test('closes the desk', () => { expect(typeof fillOrder).toBeTruthy(); });\n";
+    const root = repository({ ...FILES, [spec]: TESTS.replace(REJECTS, opens) });
+    const gate = async (file: string) => {
+      write(root, { [spec]: file });
+      const args = ['diff', '--git', 'HEAD', '--all', '--fail-on', 'removed,empty'];
+      return /triggered \((.*)\)/.exec((await runCli(args, root)).stderr)?.[1];
+    };
+    expect(await gate(TESTS.replace(REJECTS, ''))).toBe('removed');
+    expect(await gate(TESTS.replace(REJECTS, closes))).toBeUndefined();
+    // Not while the other tests check less than they did.
+    expect(await gate(TESTS.replace(REJECTS, closes).replace(PRICE, ''))).toBe('removed');
+    expect(await gate(TESTS.replace(REJECTS, "  test('closes the desk', () => {});\n"))).toBe('empty');
+  });
+
+  it('is not missed when a table or a check of the whole value takes over', async () => {
+    const spec = 'tests/orders.test.ts';
+    const root = repository(FILES);
+    const table = `${HEAD}describe('orders', () => {
+  test.each([['AAPL', 190], ['MSFT', 410]])('fills %s', (symbol, limit) => {
+    const order = fillOrder({ symbol, limit });
+${STATUS}    expect(order.price).toBe(limit);
+    expect(order.symbol).toBe(symbol);
+  });
+});
+`;
+    write(root, { [spec]: table });
+    const sarif = await runCli(['diff', '--git', 'HEAD', '--all', '--format', 'sarif'], root);
+    expect(sarif.stdout).not.toContain('"ruleId":"test-inventory/diff-removed-test"');
+    write(root, {
+      [spec]: TESTS.replace(
+        REJECTS,
+        "  test('gives the whole order', () => { expect(fillOrder(DESK)).toEqual(FILLED); });\n",
+      ),
+    });
     expect((await runCli(['diff', '--git', 'HEAD', '--all', '--fail-on', 'removed'], root)).code).toBe(0);
   });
 });

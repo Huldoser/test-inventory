@@ -1,5 +1,10 @@
 import type { CallExpression, Expression, MemberExpression, Node } from 'oxc-parser';
-import { classifyAssertionCall, classifyChaiPropertyAssertion, isExpectCall } from './assertion-call.ts';
+import {
+  classifyAssertionCall,
+  classifyChaiPropertyAssertion,
+  isExpectCall,
+  TRANSPARENT_WRAPPERS,
+} from './assertion-call.ts';
 import { propertyName, unwrap } from './ast.ts';
 import { hashNodes } from './hash.ts';
 import type { Values } from './values.ts';
@@ -11,16 +16,6 @@ export interface AssertionContext {
   testPackages?: ReadonlySet<string>;
   assertionHelpers?: ReadonlySet<string>;
 }
-
-/** Wrappers that change an expression's type, or wait for it, but not which assertion it is. */
-const TRANSPARENT = new Set<Node['type']>([
-  'ParenthesizedExpression',
-  'TSAsExpression',
-  'TSNonNullExpression',
-  'TSSatisfiesExpression',
-  'TSTypeAssertion',
-  'ChainExpression',
-]);
 
 const LOOPS = new Set<Node['type']>([
   'ForStatement',
@@ -43,7 +38,7 @@ function chainAfter(call: CallExpression, around: readonly Node[]): (CallExpress
     const parent = around[index];
     if (parent.type === 'MemberExpression' && parent.object === current) chain.push(parent);
     else if (parent.type === 'CallExpression' && parent.callee === current) chain.push(parent);
-    else if (!TRANSPARENT.has(parent.type)) break;
+    else if (!TRANSPARENT_WRAPPERS.has(parent.type)) break;
     current = parent;
   }
   return chain;
@@ -69,17 +64,17 @@ export function specificAssertion(
   around: readonly Node[],
   { values, scopes, testPackages, assertionHelpers }: AssertionContext,
 ): string | null {
-  const own = classifyAssertionCall(call, values, scopes, testPackages, assertionHelpers, around.at(-1));
+  const own = classifyAssertionCall(call, values, scopes, testPackages, assertionHelpers, around);
   if (own.count === 0 || own.weak > 0 || own.vacuous > 0) return null;
   const name = lastName(call.callee);
   // `assert.equal()` is the whole assertion, as is each of `cy.get(row).should('exist').and('be.visible')`.
   if (!isExpectCall(call, values, scopes, testPackages)) return fingerprint(name, call);
   const chain = chainAfter(call, around);
-  for (const [index, node] of chain.entries()) {
+  for (const node of chain) {
     const found =
       node.type === 'CallExpression'
         ? classifyAssertionCall(node, values, scopes, testPackages)
-        : classifyChaiPropertyAssertion(node, chain[index + 1], values, scopes, testPackages);
+        : classifyChaiPropertyAssertion(node, around.slice(0, around.indexOf(node)), values, scopes, testPackages);
     if (found.weak > 0 || found.vacuous > 0) return null;
   }
   const names = chain.flatMap((node) => (node.type === 'MemberExpression' ? [propertyName(node) ?? '[]'] : []));

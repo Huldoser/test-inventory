@@ -26,6 +26,7 @@ function expectedFiles(): string[] {
     'schema/diff-v1.json',
     'schema/workspace-v1.json',
     'schema/workspace-diff-v1.json',
+    'schema/audit-v1.json',
   ].sort();
 }
 
@@ -100,13 +101,14 @@ import schema from 'test-inventory/schema/v1.json' with { type: 'json' };
 import diffSchema from 'test-inventory/schema/diff-v1.json' with { type: 'json' };
 import workspaceSchema from 'test-inventory/schema/workspace-v1.json' with { type: 'json' };
 import workspaceDiffSchema from 'test-inventory/schema/workspace-diff-v1.json' with { type: 'json' };
+import auditSchema from 'test-inventory/schema/audit-v1.json' with { type: 'json' };
 const inventory = scanSource({
   code: "import { test } from 'vitest';\\ntest.todo('charges a borrow fee');",
   relativeFilePath: 'tests/fees.test.ts',
   framework: 'vitest',
 });
 const workspace = { schemaVersion: 1, tool: inventory.tool, frameworks: ['vitest'], summary: inventory.summary, inventories: [inventory] };
-console.log(JSON.stringify({ state: inventory.tests[0].state, schemaId: schema.$id, diffSchemaId: diffSchema.$id, workspaceSchemaId: workspaceSchema.$id, workspaceDiffSchemaId: workspaceDiffSchema.$id, runners: discoverRunners(), unchanged: diffInventories(inventory, inventory).summary.unchanged, workspaceUnchanged: diffWorkspace(workspace, workspace).summary.unchanged }));
+console.log(JSON.stringify({ state: inventory.tests[0].state, schemaId: schema.$id, diffSchemaId: diffSchema.$id, workspaceSchemaId: workspaceSchema.$id, workspaceDiffSchemaId: workspaceDiffSchema.$id, auditSchemaId: auditSchema.$id, runners: discoverRunners(), unchanged: diffInventories(inventory, inventory).summary.unchanged, workspaceUnchanged: diffWorkspace(workspace, workspace).summary.unchanged }));
 `,
   );
   assert.deepEqual(JSON.parse(run(process.execPath, ['library.mjs'], app)), {
@@ -115,6 +117,7 @@ console.log(JSON.stringify({ state: inventory.tests[0].state, schemaId: schema.$
     diffSchemaId: 'https://huldoser.github.io/test-inventory/schema/diff-v1.json',
     workspaceSchemaId: 'https://huldoser.github.io/test-inventory/schema/workspace-v1.json',
     workspaceDiffSchemaId: 'https://huldoser.github.io/test-inventory/schema/workspace-diff-v1.json',
+    auditSchemaId: 'https://huldoser.github.io/test-inventory/schema/audit-v1.json',
     runners: [],
     unchanged: 1,
     workspaceUnchanged: 1,

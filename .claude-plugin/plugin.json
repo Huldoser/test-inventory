@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "test-inventory",
+  "displayName": "test-inventory",
+  "description": "Find skipped, focused and weakened JS/TS tests, and the commands that run the tests a change can affect, without running the suite.",
+  "author": {
+    "name": "Andrey Rychkov",
+    "url": "https://github.com/Huldoser"
+  },
+  "homepage": "https://huldoser.github.io/test-inventory/guide/agents",
+  "repository": "https://github.com/Huldoser/test-inventory",
+  "license": "MIT",
+  "keywords": ["testing", "playwright", "vitest", "jest", "mocha", "jasmine", "cypress", "webdriverio", "bun"]
+}

@@ -175,6 +175,23 @@ const CHAI_CHAIN = new Set([
   'does',
   'still',
   'also',
+  'deep',
+  'nested',
+  'own',
+  'ordered',
+  'any',
+  'all',
+]);
+const CHAIN_MODIFIERS = new Set([...CHAI_CHAIN, 'not', 'resolves', 'rejects', 'eventually']);
+
+/** Wrappers that change an expression's type or parenthesization without changing the underlying assertion. */
+export const TRANSPARENT_WRAPPERS = new Set<Node['type']>([
+  'ParenthesizedExpression',
+  'TSAsExpression',
+  'TSNonNullExpression',
+  'TSSatisfiesExpression',
+  'TSTypeAssertion',
+  'ChainExpression',
 ]);
 const COMPARISON_OPS = new Set(['===', '!==', '==', '!=', '<', '<=', '>', '>=', 'in', 'instanceof']);
 
@@ -551,25 +568,36 @@ function classifyCypressAssertion(
   return { count: 1, weak, vacuous: 0 };
 }
 
-function isBareDiscardedParent(parent: Node | null | undefined): boolean {
-  return (
-    parent?.type === 'ExpressionStatement' ||
-    parent?.type === 'AwaitExpression' ||
-    (parent?.type === 'UnaryExpression' && parent.operator === 'void')
-  );
+/** What uses a value, past type wrappers and brackets, and the nodes around that, given those around the value. */
+function useOf(around: readonly Node[]): { parent: Node | undefined; outer: readonly Node[] } {
+  const at = around.findLastIndex((node) => !TRANSPARENT_WRAPPERS.has(node.type));
+  return { parent: around.at(at), outer: around.slice(0, Math.max(at, 0)) };
+}
+
+/** Whether nothing uses a value: it is a statement, awaited or not, or what a `forEach` callback returns. */
+function isDiscarded(around: readonly Node[]): boolean {
+  const { parent, outer } = useOf(around);
+  if (parent?.type === 'ExpressionStatement' || parent?.type === 'AwaitExpression') return true;
+  if (parent?.type === 'UnaryExpression') return parent.operator === 'void';
+  if (parent?.type !== 'ArrowFunctionExpression') return false;
+  const call = useOf(outer).parent;
+  const callee = call?.type === 'CallExpression' ? unwrap(call.callee) : null;
+  return callee?.type === 'MemberExpression' && propertyName(callee) === 'forEach';
 }
 
 /**
- * Classifies a terminal Chai BDD property assertion such as `expect(true).to.be.true` or `expect(order).to.exist`
- * (`count` is 0 because the base `expect(...)` call already counted the assertion).
+ * Classifies a terminal Chai BDD property assertion such as `expect(true).to.be.true` or `expect(order).to.exist`, or
+ * a chain that stops before its matcher, such as `expect(order).not` or `expect(order).to.be`, given the nodes around
+ * it (`count` is 0 because the base `expect(...)` call already counted the assertion).
  */
 export function classifyChaiPropertyAssertion(
   member: MemberExpression,
-  parent: Node | null | undefined,
+  around: readonly Node[],
   values: Values,
   scopes: readonly Node[],
   extraPackages?: ReadonlySet<string>,
 ): AssertionClassification {
+  const { parent } = useOf(around);
   if (
     (parent?.type === 'MemberExpression' && unwrap(parent.object) === member) ||
     (parent?.type === 'CallExpression' && unwrap(parent.callee) === member)
@@ -577,7 +605,7 @@ export function classifyChaiPropertyAssertion(
     return NONE;
   }
   const prop = propertyName(member);
-  if (prop === null || !CHAI_PROPERTY_ASSERTIONS.has(prop)) return NONE;
+  if (prop === null || (!CHAI_PROPERTY_ASSERTIONS.has(prop) && !CHAIN_MODIFIERS.has(prop))) return NONE;
   let current: Expression = unwrap(member.object);
   let negated = false;
   let asyncModifier = false;
@@ -590,6 +618,10 @@ export function classifyChaiPropertyAssertion(
   }
   if (current.type !== 'CallExpression' || current.optional) return NONE;
   const baseTarget = classifyTarget(current.callee, values, scopes, extraPackages);
+  if (CHAIN_MODIFIERS.has(prop)) {
+    // A chain kept for later may get its matcher there.
+    return EXPECT_CALLS.has(baseTarget) && isDiscarded(around) ? { count: 0, weak: 0, vacuous: 1 } : NONE;
+  }
   if (baseTarget !== 'expect' && baseTarget !== 'expectCall') return NONE;
   const subject = readPrimitive(argExpression(current, 0), values, scopes);
   if (!asyncModifier && subject.ok) {
@@ -625,12 +657,12 @@ export function classifyAssertionCall(
   scopes: readonly Node[],
   extraPackages?: ReadonlySet<string>,
   assertionHelpers?: ReadonlySet<string>,
-  parent?: Node | null,
+  around: readonly Node[] = [],
 ): AssertionClassification {
   if (call.optional) return NONE;
   const api = classifyTarget(call.callee, values, scopes, extraPackages);
   if (EXPECT_CALLS.has(api)) {
-    return { count: 1, weak: 0, vacuous: isBareDiscardedParent(parent) ? 1 : 0 };
+    return { count: 1, weak: 0, vacuous: isDiscarded(around) ? 1 : 0 };
   }
   if (api === 'nodeAssert') return classifyAssertCall(null, call, values, scopes);
   if (api === 'nodeMethod' || api === 'chaiMethod') {

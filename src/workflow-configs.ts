@@ -237,3 +237,54 @@ export function workflowCommands(
   }
   return result;
 }
+
+/** What a workflow does with the tests. */
+export interface WorkflowTests {
+  /** The text of each step that runs tests, those switched off included. */
+  steps: string[];
+  /** How many jobs, and steps that run tests, may fail without failing the run. */
+  tolerant: number;
+  /** How many jobs and steps are switched off with `if: false`. */
+  disabled: number;
+}
+
+const TEST_SCRIPT = String.raw`(?:[\w.-]+[:-])?(?:test|tests|e2e|unit|integration|coverage)(?:[:-][\w:.-]+)?|t`;
+const TEST_RUNNER = String.raw`vitest|jest|mocha|jasmine|wdio|playwright\s+test|cypress\s+run|ava|c8|nyc`;
+/** A package's script, a runner started by itself or through a package manager, or `node --test`. */
+const RUNS_TESTS = [
+  new RegExp(
+    String.raw`(?:^|[\s;&|(])(?:npm|pnpm|yarn|bun|npx|pnpx|bunx|turbo|nx|make|just|task)(?!\s+(?:i|ci|install|add|remove|publish)\s)[^\n;&|]*?\s(?:${TEST_SCRIPT}|${TEST_RUNNER})(?=$|[\s;&|)])`,
+  ),
+  new RegExp(
+    String.raw`(?:^|[\n;&|(])\s*(?:\w+=\S*\s+)*(?:\S*/)?(?:${TEST_RUNNER}|node\s[^\n;&|]*--test)(?=$|[\s;&|)])`,
+  ),
+];
+
+function toleratesFailure(record: Map<string, Block>): boolean {
+  return /^(?:true|\$\{\{\s*true\s*\}\})\s*(?:#.*)?$/i.test(record.get('continue-on-error')?.value ?? '');
+}
+
+/** The steps of a workflow that run tests, and how far its jobs and steps may be skipped or fail. */
+export function workflowTests(text: string): WorkflowTests {
+  const found: WorkflowTests = { steps: [], tolerant: 0, disabled: 0 };
+  for (const job of mapping(parseWorkflow(text).get('jobs')).values()) {
+    const record = mapping(job);
+    if (toleratesFailure(record)) found.tolerant += 1;
+    if (disabled(record)) found.disabled += 1;
+    for (const step of steps(record.get('steps'))) {
+      if (disabled(step)) found.disabled += 1;
+      const run = step.get('run');
+      // A value the reader can't tell the text of is looked through as it is written.
+      const script = run
+        ? (scalar(run) ?? [run.value, ...run.lines].join('\n')).replace(/(^|\s)#.*$/gm, '$1').trim()
+        : '';
+      const uses = step.get('uses')?.value ?? '';
+      const runsTests =
+        RUNS_TESTS.some((pattern) => pattern.test(script)) || /^["']?cypress-io\/github-action@/.test(uses);
+      if (!runsTests) continue;
+      found.steps.push(script || uses);
+      if (toleratesFailure(step)) found.tolerant += 1;
+    }
+  }
+  return found;
+}

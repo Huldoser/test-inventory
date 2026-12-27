@@ -236,7 +236,7 @@
     {
       "id": "98607d9cf951d0ad",
       "bodyHash": "fbadd2a5048288d9",
-      "dependencyHash": "39deaba3900ecbef",
+      "dependencyHash": "82cecf2576fce8a0",
       "dependencies": [
         "src/components/Watchlist.vue",
         "src/components/WatchlistRow.vue",
@@ -341,7 +341,7 @@
     {
       "id": "b832207595d60b5a",
       "bodyHash": "26e2eda06a90ad63",
-      "dependencyHash": "146a6a96f2d53715",
+      "dependencyHash": "983e9f42f8a53dcf",
       "dependencies": [
         "src/components/Watchlist.vue",
         "src/components/WatchlistRow.vue",
@@ -446,7 +446,7 @@
     {
       "id": "6845b18187057e8e",
       "bodyHash": "2aa2740813832353",
-      "dependencyHash": "cf3a459cd6bb8563",
+      "dependencyHash": "eaf587ef0a8a0d71",
       "dependencies": [
         "src/components/Watchlist.vue",
         "src/components/WatchlistRow.vue",
@@ -551,7 +551,7 @@
     {
       "id": "486cbcddd832451d",
       "bodyHash": "f9623531b0e1a41a",
-      "dependencyHash": "11cea965892720ac",
+      "dependencyHash": "211a6d07ca48bafb",
       "dependencies": [
         "src/components/Watchlist.vue",
         "src/components/WatchlistRow.vue",
@@ -657,7 +657,7 @@
     {
       "id": "3f34fd72c582871d",
       "bodyHash": null,
-      "dependencyHash": "85cbd8395e455bc4",
+      "dependencyHash": "4b09675362df367e",
       "dependencies": [
         "src/components/Watchlist.vue",
         "src/components/WatchlistRow.vue",
@@ -761,7 +761,7 @@
     {
       "id": "eff7c3afdf4a6ff1",
       "bodyHash": "6036d9e59ea4e389",
-      "dependencyHash": "6c40ad39eb6be8ac",
+      "dependencyHash": "2f5c8d2da066e55e",
       "dependencies": [
         "src/components/WatchlistRow.vue",
         "tests/unit/WatchlistRow.spec.ts",
@@ -866,7 +866,7 @@
     {
       "id": "c7556fc853f29e94",
       "bodyHash": "5cf800ef909e39b3",
-      "dependencyHash": "32bb6e16a59581d1",
+      "dependencyHash": "9f6989e98ad86fbf",
       "dependencies": [
         "src/components/WatchlistRow.vue",
         "tests/unit/WatchlistRow.spec.ts",

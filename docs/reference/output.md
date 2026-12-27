@@ -191,8 +191,9 @@ dispatch, arbitrary callbacks and installed helpers can contain additional waits
   with the code each module executes when it loads.
 
 It uses syntax-tree hashing like `bodyHash`: formatting, comments and moving a test to another line do not change
-it. Plain string literal titles are excluded so renaming a test literal does not change `dependencyHash`; dynamic or
-imported title expressions remain tracked.
+it. The titles of the test and of the describes around it are excluded when they are written as a string or as a
+template without expressions, so renaming one does not change `dependencyHash`; computed or imported titles remain
+tracked.
 Installed packages are excluded. [Known limits](/guide/limits#what-dependencyhash-leaves-out) explains both missing
 inputs and shared inputs that can make the hash change more broadly than the test's behavior.
 
@@ -495,16 +496,23 @@ package.json is in `extends`. Without either, Mocha's defaults apply and the fil
 config.
 
 Jasmine reads the first of `spec/support/jasmine.mjs`, from Jasmine 5,
-`.json` and `.js` in the root. Without one it runs no file, unless it is given files, as Karma and Angular give it
-theirs.
+`.json` and `.js` in the root, else a `jasmine.json`, which Jasmine reads when `--config` names it. Without one it runs no file, unless it is given files, as Karma
+and Angular give it theirs.
 
 Cypress reads the first of `cypress.config.ts`, `.mjs`, `.cjs`, `.js`, and from Cypress 16.5 `.mts` and `.cts`, in the
 root, and WebdriverIO the first of `wdio.conf.js`, `.ts`,
 `.mjs`, `.mts`, `.cjs` and `.cts` there, its `config` export; without one, they run no file unless they are given files.
 
+When the root has no config of Jasmine, Cypress or WebdriverIO, those in the folders below it count, each as a project
+of its own that is started in its folder, as `apps/web/cypress.config.ts` is with `cypress run --project apps/web`. Its
+globs are read from that folder. A file two of them run uses the outermost one, and with globs the nearest. A config that
+a package.json script starts the runner with is read from the folder of that script instead. A config in the root is
+the only one that counts, as for Jest.
+
 node:test has no config the scan reads: `node.config.json` holds no files, and Node.js reads it only with
 `--config-file`, so its files have no config. Bun reads `bunfig.toml` in the root, its `[test]` table; without one, its
-files have no config.
+files have no config. When the root's `bunfig.toml` has no `[test]` table and no script in its `package.json` runs
+`bun test`, a `bunfig.toml` with one in a folder below applies to that folder, as a project of its own.
 
 Which files a config runs is read as each runner decides it.
 
@@ -585,7 +593,8 @@ script that runs plain `mocha` can therefore still collect files directly under 
 
 For Jasmine: the files under `spec_dir` that a
 `spec_files` glob matches, without those a glob starting with `!` matches, where a wildcard also matches a name that
-starts with a dot. Without a config it runs no file; scanned
+starts with a dot. `spec_dir` is read from the folder Jasmine starts in: the root, or for a config below it, the folder
+that holds `spec/support/` or `jasmine.json`. Without a config it runs no file; scanned
 with globs, every file they match counts as run, as files given to Jasmine replace `spec_files`. `JASMINE_CONFIG_PATH`
 and `--config` are not read.
 

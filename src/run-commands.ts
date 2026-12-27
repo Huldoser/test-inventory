@@ -1,13 +1,19 @@
-import { checkObject, OptionsError } from './options.ts';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { checkObject, invalid, OptionsError } from './options.ts';
 import type { Framework, Inventory, WorkspaceInventory } from './types.ts';
 
-/** Package manager whose runner launcher (`npx`, `pnpm exec`, `yarn` or `bunx`) `runCommands()` formats. */
-export type PackageManager = 'npm' | 'pnpm' | 'yarn' | 'bun';
+/** Package manager whose runner launcher (`npx`, `pnpm exec`, `yarn` or `bunx`) `runCommands()` formats, or `'auto'` to detect from lockfiles. */
+export type PackageManager = 'npm' | 'pnpm' | 'yarn' | 'bun' | 'auto';
+
+type ResolvedPackageManager = Exclude<PackageManager, 'auto'>;
 
 /** Options for formatting runner commands. */
 export interface RunCommandsOptions {
-  /** Package manager launcher for installed runner binaries (default: `'npm'`, using `npx`). */
+  /** Package manager launcher for installed runner binaries (`'auto'` detects from lockfiles; default: `'npm'`, using `npx`). */
   packageManager?: PackageManager;
+  /** Directory from which `packageManager: 'auto'` searches upward for lockfiles (default: `process.cwd()`). */
+  root?: string;
 }
 
 /** A command line that runs some test files of an inventory with their runner, config and projects. */
@@ -24,9 +30,19 @@ export interface RunCommand {
   caveat: string | null;
 }
 
-const PACKAGE_MANAGERS: readonly PackageManager[] = ['npm', 'pnpm', 'yarn', 'bun'];
+const PACKAGE_MANAGERS: readonly PackageManager[] = ['npm', 'pnpm', 'yarn', 'bun', 'auto'];
 
-function launcherFor(packageManager: PackageManager): string[] {
+function detectPackageManager(root: string): ResolvedPackageManager {
+  for (let current = root; ; current = path.dirname(current)) {
+    if (existsSync(path.join(current, 'pnpm-lock.yaml'))) return 'pnpm';
+    if (existsSync(path.join(current, 'yarn.lock'))) return 'yarn';
+    if (existsSync(path.join(current, 'bun.lock')) || existsSync(path.join(current, 'bun.lockb'))) return 'bun';
+    if (existsSync(path.join(current, 'package-lock.json'))) return 'npm';
+    if (path.dirname(current) === current) return 'npm';
+  }
+}
+
+function launcherFor(packageManager: ResolvedPackageManager): string[] {
   switch (packageManager) {
     case 'pnpm':
       return ['pnpm', 'exec'];
@@ -49,13 +65,21 @@ function quote(argument: string): string {
   return /^[\w./@:+=,-]+$/.test(argument) ? argument : `'${argument.replaceAll("'", "'\\''")}'`;
 }
 
+/** What to know when a runner takes the paths in its config from the folder it starts in, and the config is below. */
+function startCaveat(name: string, config: string | null, inside = ''): string | null {
+  const folder = path.posix.dirname(config ?? '');
+  const start = folder.endsWith(inside) ? path.posix.join('.', folder.slice(0, folder.length - inside.length)) : folder;
+  if (start === '.') return null;
+  return `${name} takes the paths in its config from the folder it starts in, so if the project starts it in ${start.replace(/\/$/, '')}, run it there, with paths from that folder.`;
+}
+
 /** The arguments of the command for one runner, and its caveat. */
 function commandFor(
   framework: Framework,
   config: string | null,
   projects: string[],
   files: string[],
-  packageManager: PackageManager,
+  packageManager: ResolvedPackageManager,
 ): { args: string[]; caveat: string | null } {
   const launcher = launcherFor(packageManager);
   const withConfig = (flag: string) => (config === null ? [] : [flag, config]);
@@ -110,7 +134,7 @@ function commandFor(
     case 'jasmine':
       return {
         args: [...launcher, 'jasmine', ...(config === null ? [] : [`--config=${config}`]), ...files],
-        caveat: null,
+        caveat: startCaveat('Jasmine', config, 'spec/support'),
       };
     case 'cypress':
       return {
@@ -123,7 +147,7 @@ function commandFor(
           '--spec',
           files.join(','),
         ],
-        caveat: null,
+        caveat: startCaveat('Cypress', config),
       };
     case 'webdriverio':
       return {
@@ -148,18 +172,21 @@ function commandFor(
   }
 }
 
-function checkPackageManager(options: RunCommandsOptions | undefined): PackageManager {
+export function resolvePackageManager(options: RunCommandsOptions | undefined): ResolvedPackageManager {
   if (options === undefined) return 'npm';
   const checked = checkObject(options, 'options');
-  if (checked.packageManager === undefined) return 'npm';
-  if (
-    typeof checked.packageManager === 'string' &&
-    PACKAGE_MANAGERS.includes(checked.packageManager as PackageManager)
-  ) {
-    return checked.packageManager as PackageManager;
+  if (checked.root !== undefined && (typeof checked.root !== 'string' || checked.root === '')) {
+    throw invalid('options.root', 'a non-empty string');
+  }
+  if (checked.packageManager === undefined || checked.packageManager === 'npm') return 'npm';
+  if (checked.packageManager === 'auto') return detectPackageManager(path.resolve(checked.root ?? process.cwd()));
+  if (checked.packageManager === 'pnpm' || checked.packageManager === 'yarn' || checked.packageManager === 'bun') {
+    return checked.packageManager;
   }
   throw new OptionsError(
-    `options.packageManager must be ${PACKAGE_MANAGERS.map((item) => `"${item}"`).join(', ')}; got ${JSON.stringify(checked.packageManager)}.`,
+    `options.packageManager must be ${PACKAGE_MANAGERS.slice(0, -1)
+      .map((item) => `"${item}"`)
+      .join(', ')} or "auto"; got ${JSON.stringify(checked.packageManager)}.`,
   );
 }
 
@@ -169,7 +196,7 @@ function checkPackageManager(options: RunCommandsOptions | undefined): PackageMa
  * that run the tests, sorted by config. A test whose projects are unknown runs in every project of its config.
  */
 export function runCommands(inventory: Inventory | WorkspaceInventory, options?: RunCommandsOptions): RunCommand[] {
-  const packageManager = checkPackageManager(options);
+  const packageManager = resolvePackageManager(options);
   if ('inventories' in inventory) {
     return inventory.inventories.flatMap((item) => runCommands(item, { packageManager }));
   }

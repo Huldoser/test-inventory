@@ -124,7 +124,7 @@
     {
       "id": "9c395cd613ff775f",
       "bodyHash": "68a3d0a97c6c1b81",
-      "dependencyHash": "bc7b7b3f5a6ac535",
+      "dependencyHash": "23fbaac484fc987e",
       "dependencies": [
         "src/candlestick-chart.test.ts",
         "src/candlestick-chart.ts",
@@ -229,7 +229,7 @@
     {
       "id": "a25f4dcefcf0b5b5",
       "bodyHash": "29ee0820db6ca72d",
-      "dependencyHash": "8dd824dfe304e8eb",
+      "dependencyHash": "e375ed60fc4dc619",
       "dependencies": [
         "src/candlestick-chart.test.ts",
         "src/candlestick-chart.ts",
@@ -335,7 +335,7 @@
     {
       "id": "dc5ec34ec1808b8d",
       "bodyHash": "30ef72abf8988caa",
-      "dependencyHash": "6909844d22465647",
+      "dependencyHash": "e0a53b0e14e51322",
       "dependencies": [
         "src/candlestick-chart.test.ts",
         "src/candlestick-chart.ts",
@@ -440,7 +440,7 @@
     {
       "id": "f27d38976c1b7c14",
       "bodyHash": "a63556cf2c2698cc",
-      "dependencyHash": "68e349335079ef1f",
+      "dependencyHash": "ece78596e12bce3a",
       "dependencies": [
         "src/candlestick-chart.test.ts",
         "src/candlestick-chart.ts",
@@ -547,7 +547,7 @@
     {
       "id": "621d4bea95a8e4a3",
       "bodyHash": "43d2b322a565b7a7",
-      "dependencyHash": "4514280ff0b75c85",
+      "dependencyHash": "56a64037d89ad783",
       "dependencies": [
         "src/candlestick-chart.test.ts",
         "src/candlestick-chart.ts",

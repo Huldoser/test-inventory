@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
-import { filterInventory, runCommands, scanSource } from '../src/index.ts';
+import path from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import { filterInventory, runCommands, scan, scanSource, type RunCommandsOptions } from '../src/index.ts';
 import { readGolden } from './examples.ts';
+import { project } from './project.ts';
 
 const commands = (name: string) => runCommands(readGolden(name)).map((item) => item.command);
 
@@ -129,5 +131,58 @@ describe('runCommands', () => {
 
   it('gives no command when no test is kept', () => {
     expect(runCommands(filterInventory(readGolden('trading-web'), { related: ['README.md'] }))).toEqual([]);
+  });
+});
+
+describe('the package manager of runCommands', () => {
+  const inventory = scanSource({
+    code: "import { test } from 'vitest';\ntest('fills a limit order', () => {});\n",
+    relativeFilePath: 'tests/orders.test.ts',
+    framework: 'vitest',
+  });
+  const command = (options?: RunCommandsOptions) => runCommands(inventory, options)[0].command;
+
+  it("is found from the lockfiles at or above the root with 'auto', and is npm otherwise", () => {
+    const root = project({ 'pnpm-lock.yaml': '', 'web/package.json': '{}', 'api/yarn.lock': '', 'fix/bun.lockb': '' });
+    expect(command({ packageManager: 'auto', root: path.join(root, 'web') })).toMatch(/^pnpm exec vitest /);
+    expect(command({ packageManager: 'auto', root: path.join(root, 'api') })).toMatch(/^yarn vitest /);
+    expect(command({ packageManager: 'auto', root: path.join(root, 'fix') })).toMatch(/^bunx vitest /);
+    for (const options of [undefined, {}, { root }, { packageManager: 'npm', root } as const]) {
+      expect(command(options)).toMatch(/^npx vitest /);
+    }
+    vi.spyOn(process, 'cwd').mockReturnValue(root);
+    expect(command({ packageManager: 'auto' })).toMatch(/^pnpm exec vitest /);
+    vi.restoreAllMocks();
+  });
+
+  it('must be one of those it knows, with a folder to look in', () => {
+    expect(() => command({ packageManager: 'deno' as 'npm' })).toThrow(
+      'options.packageManager must be "npm", "pnpm", "yarn", "bun" or "auto"; got "deno".',
+    );
+    expect(() => command({ packageManager: 'auto', root: '' })).toThrow(/options\.root must be a non-empty string/);
+  });
+});
+
+describe('a config below the root', () => {
+  it('says where to run it when the runner takes its paths from the folder it starts in', async () => {
+    const test = "it('places a market order', () => {});\n";
+    const root = project({
+      'package.json': JSON.stringify({ devDependencies: { jasmine: '5.13.0', cypress: '14.5.0' } }),
+      'apps/web/spec/support/jasmine.json': '{"spec_dir":"spec","spec_files":["*.js"]}',
+      'apps/web/spec/orders.js': test,
+      'apps/web/cypress.config.js': 'module.exports = { e2e: {} };\n',
+      'apps/web/cypress/e2e/orders.cy.js': test,
+      'apps/jasmine.json': '{"spec_dir":"checks","spec_files":["*.js"]}',
+      'apps/checks/fees.js': test,
+    });
+    const where = (name: string, folder: string) =>
+      `${name} takes the paths in its config from the folder it starts in, so if the project starts it in ${folder}, run it there, with paths from that folder.`;
+    const caveats = async (framework: 'jasmine' | 'cypress') =>
+      runCommands(await scan({ root, framework })).map((item) => [item.config, item.caveat]);
+    expect(await caveats('jasmine')).toEqual([
+      ['apps/jasmine.json', where('Jasmine', 'apps')],
+      ['apps/web/spec/support/jasmine.json', where('Jasmine', 'apps/web')],
+    ]);
+    expect(await caveats('cypress')).toEqual([['apps/web/cypress.config.js', where('Cypress', 'apps/web')]]);
   });
 });

@@ -84,6 +84,24 @@ by an explicit `headRef`).
 server's project are passed instead of `baseRef`, supporting `limit` and `cursor` for pages. Save complete JSON
 inventories with matching roots, patterns, filters and case expansion. See [Compare inventories](/guide/diff).
 
+## Plugin and skill
+
+The repository is also a plugin with a skill, which tells an agent when to use the command line, how to keep its output
+small and how to read it. In Claude Code:
+
+```text
+/plugin marketplace add Huldoser/test-inventory
+/plugin install test-inventory@test-inventory-plugins
+```
+
+The same skill installs into the other agents that read `SKILL.md` files, such as Cursor, Codex and Gemini CLI:
+
+```sh
+npx skills add Huldoser/test-inventory
+```
+
+Neither installs the MCP server or the hooks. The skill suggests both, and each has its own command on this page.
+
 ## Local agent hooks
 
 Because MCP tool calls are optional, an AI coding agent trying to make a build green can skip calling an audit tool
@@ -97,7 +115,10 @@ npx test-inventory init-hooks
 When the agent finishes an answer, the hook compares the tests with the start of its session, including what it has
 committed since. If a test was skipped, removed or checks less, the agent gets the list and goes on working. It hears of
 each finding once, so a change you asked for doesn't hold it up; it is told to explain such a change to you instead.
-The pre-commit hook is stricter: it refuses the commit until the finding is gone.
+The pre-commit hook is stricter: it refuses the commit until the finding is gone. An agent can't step around it with
+`git commit --no-verify`, as the hook also reads the commands the agent runs and refuses that one (`PreToolUse` in Claude
+Code, `beforeShellExecution` in Cursor, `BeforeTool` in Gemini CLI). Run `init-hooks` again to add this to hooks an earlier
+version installed.
 
 This catches the usual ways to make a red test green. It is not proof: a changed expected value or a mock of the
 code under test needs [a reviewer](/guide/diff#findings-that-can-hide-a-failure), and an agent that can edit the hook's

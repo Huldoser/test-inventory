@@ -1,6 +1,13 @@
 export { scan } from './scan.ts';
 export { discoverRunners, scanWorkspace } from './workspace.ts';
-export { auditWorkspace, buildAuditReport, evaluateAuditFailOn, evaluateDiffFailOn, formatAuditText } from './audit.ts';
+export {
+  auditWorkspace,
+  buildAuditReport,
+  evaluateAuditFailOn,
+  evaluateDiffFailOn,
+  formatAuditText,
+  parseDiffFailOn,
+} from './audit.ts';
 export type {
   AuditFailCategory,
   AuditFixedWaits,
@@ -57,7 +64,10 @@ export type {
   Inventory,
   InventoryLine,
   MetaValue,
+  ProjectRecord,
+  SettingSource,
   StateSource,
+  Step,
   SuiteRecord,
   Summary,
   TestRecord,

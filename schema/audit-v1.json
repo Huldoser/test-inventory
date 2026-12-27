@@ -1,0 +1,505 @@
+{
+  "$id": "https://huldoser.github.io/test-inventory/schema/audit-v1.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$ref": "#/definitions/AuditReport",
+  "definitions": {
+    "AuditReport": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "tool": {
+          "$ref": "#/definitions/Tool"
+        },
+        "frameworks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Framework"
+          }
+        },
+        "summary": {
+          "$ref": "#/definitions/Summary"
+        },
+        "findings": {
+          "type": "object",
+          "properties": {
+            "uncollectedFiles": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/AuditUncollectedFile"
+              }
+            },
+            "unknownFiles": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/AuditUncollectedFile"
+              },
+              "description": "Test files the scan can't tell about, as their package has a config whose test files it could not work out."
+            },
+            "focusedTests": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/AuditTestFinding"
+              }
+            },
+            "unawaitedAssertions": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/AuditTestFinding"
+              }
+            },
+            "vacuousAssertions": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/AuditTestFinding"
+              }
+            },
+            "ineffectiveAssertions": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/AuditTestFinding"
+              }
+            },
+            "emptyTests": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/AuditTestFinding"
+              }
+            },
+            "assertionlessTests": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/AuditTestFinding"
+              }
+            },
+            "skippedWithoutReason": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/AuditTestFinding"
+              }
+            },
+            "skippedTests": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/AuditTestFinding"
+              }
+            },
+            "fixedWaits": {
+              "$ref": "#/definitions/AuditFixedWaits"
+            },
+            "scanErrors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Diagnostic"
+              }
+            }
+          },
+          "required": [
+            "uncollectedFiles",
+            "unknownFiles",
+            "focusedTests",
+            "unawaitedAssertions",
+            "vacuousAssertions",
+            "ineffectiveAssertions",
+            "emptyTests",
+            "assertionlessTests",
+            "skippedWithoutReason",
+            "skippedTests",
+            "fixedWaits",
+            "scanErrors"
+          ]
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "tool",
+        "frameworks",
+        "summary",
+        "findings"
+      ],
+      "description": "Output of `auditWorkspace()`: zero-execution health scorecard across all detected runners and candidate test files."
+    },
+    "Tool": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "const": "test-inventory"
+        },
+        "version": {
+          "type": "string",
+          "description": "Version of test-inventory that produced the output."
+        }
+      },
+      "required": [
+        "name",
+        "version"
+      ]
+    },
+    "Framework": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "playwright",
+            "vitest",
+            "jest",
+            "mocha",
+            "jasmine",
+            "cypress",
+            "webdriverio",
+            "node",
+            "bun"
+          ]
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "Summary": {
+      "type": "object",
+      "properties": {
+        "fileCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Test files scanned."
+        },
+        "suiteCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "testCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "activeCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "skipCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "fixmeCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "todoCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "expectedToFailCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "notLoadedCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "onlyCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "conditionalCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "parallelCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "serialCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "parameterizedCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "inLoopCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "inConditionCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "inFunctionCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "typeTestCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "benchmarkCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "diagnosticCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "tagCounts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "description": "Tests per tag."
+        },
+        "annotationCounts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "description": "Tests per annotation type."
+        }
+      },
+      "required": [
+        "fileCount",
+        "suiteCount",
+        "testCount",
+        "activeCount",
+        "skipCount",
+        "fixmeCount",
+        "todoCount",
+        "expectedToFailCount",
+        "notLoadedCount",
+        "onlyCount",
+        "conditionalCount",
+        "parallelCount",
+        "serialCount",
+        "parameterizedCount",
+        "inLoopCount",
+        "inConditionCount",
+        "inFunctionCount",
+        "typeTestCount",
+        "benchmarkCount",
+        "diagnosticCount",
+        "tagCounts",
+        "annotationCounts"
+      ],
+      "description": "Counts over the whole scan. Each test count uses the same definition as the matching test key."
+    },
+    "AuditUncollectedFile": {
+      "type": "object",
+      "properties": {
+        "relativeFilePath": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "relativeFilePath"
+      ],
+      "description": "Uncollected candidate test file on disk discovered during an audit."
+    },
+    "AuditTestFinding": {
+      "type": "object",
+      "properties": {
+        "framework": {
+          "$ref": "#/definitions/Framework"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$"
+        },
+        "relativeFilePath": {
+          "type": "string"
+        },
+        "lineStart": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "fullName": {
+          "type": "string"
+        },
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "framework",
+        "id",
+        "relativeFilePath",
+        "lineStart",
+        "fullName",
+        "detail"
+      ],
+      "description": "Test-level finding inside an `AuditReport`."
+    },
+    "AuditFixedWaits": {
+      "type": "object",
+      "properties": {
+        "testCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "totalPerTestMs": {
+          "type": "number"
+        },
+        "totalSharedHookMs": {
+          "type": "number"
+        },
+        "tests": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/AuditTestFinding"
+          }
+        }
+      },
+      "required": [
+        "testCount",
+        "totalPerTestMs",
+        "totalSharedHookMs",
+        "tests"
+      ],
+      "description": "Summary of fixed-wait / hardcoded sleep calls across a workspace audit."
+    },
+    "Diagnostic": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "$ref": "#/definitions/DiagnosticCode"
+        },
+        "level": {
+          "$ref": "#/definitions/DiagnosticLevel"
+        },
+        "message": {
+          "type": "string",
+          "description": "One sentence describing the problem."
+        },
+        "relativeFilePath": {
+          "type": "string"
+        },
+        "lineStart": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "null for problems with the whole file."
+        },
+        "columnStart": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "null for problems with the whole file."
+        },
+        "testId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The affected test; null when none."
+        },
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Source text involved, shortened when long; null when none."
+        }
+      },
+      "required": [
+        "code",
+        "level",
+        "message",
+        "relativeFilePath",
+        "lineStart",
+        "columnStart",
+        "testId",
+        "source"
+      ]
+    },
+    "DiagnosticCode": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "unresolved-test-import",
+            "parse-error",
+            "read-error",
+            "framework-mismatch",
+            "unresolved-tag",
+            "unresolved-annotation",
+            "unresolved-cases",
+            "unresolved-iterator",
+            "cases-not-expanded",
+            "test-in-loop",
+            "dynamic-title",
+            "duplicate-title",
+            "duplicate-id",
+            "internal-error",
+            "invalid-hook",
+            "invalid-chain",
+            "skip-without-body",
+            "test-without-body",
+            "describe-not-called",
+            "async-describe",
+            "describe-throws",
+            "nested-test",
+            "tag-without-at",
+            "removed-api",
+            "invalid-fixture-argument",
+            "only-in-skipped-describe",
+            "config-may-change-state",
+            "undefined-tag",
+            "symlink-ignored",
+            "invalid-import",
+            "globals-not-enabled",
+            "unknown-framework-version",
+            "unsupported-framework-version",
+            "local-test-object",
+            "state-in-helper",
+            "unresolved-option",
+            "dynamic-reason",
+            "no-files-matched",
+            "unsupported-file",
+            "approximate-framework-version",
+            "test-in-function",
+            "empty-title",
+            "bench-outside-benchmark-file",
+            "config-value-unknown",
+            "file-not-run",
+            "forbidden-only",
+            "dependency-not-followed"
+          ]
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "DiagnosticLevel": {
+      "type": "string",
+      "enum": [
+        "error",
+        "warning"
+      ],
+      "description": "`error`: tests may be missing from the output. `warning`: a value is missing or approximate."
+    }
+  }
+}

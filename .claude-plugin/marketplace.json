@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "test-inventory-plugins",
+  "description": "test-inventory for Claude Code.",
+  "owner": {
+    "name": "Andrey Rychkov",
+    "url": "https://github.com/Huldoser"
+  },
+  "plugins": [
+    {
+      "name": "test-inventory",
+      "source": "./",
+      "description": "Find skipped, focused and weakened JS/TS tests, and the commands that run the tests a change can affect, without running the suite."
+    }
+  ]
+}

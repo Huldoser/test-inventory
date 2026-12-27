@@ -183,6 +183,30 @@ describe('dependencyHash', () => {
     }
   });
 
+  it('leaves out titles written in place, of the test and of the describes around it', async () => {
+    const hash = async (code: string) => {
+      const root = project({
+        'package.json': VITEST_PACKAGE,
+        'titles.ts': "export const TITLE = 'orders';\n",
+        'orders.test.ts': `import { describe, expect, test } from 'vitest';\nimport { TITLE } from './titles';\n${code}`,
+      });
+      return (await scan({ root, framework: 'vitest', patterns: ['*.test.ts'] })).tests[0].dependencyHash;
+    };
+    const spec = (suite: string, title: string, options = '') =>
+      `describe(${suite}, ${options}() => { test(${title}, () => { expect(1).toBe(1); }); });\n`;
+    const before = await hash(spec("'orders'", "'fills'"));
+    for (const [suite, title] of [
+      ["'limit orders'", "'fills'"],
+      ["'orders'", "'fills at the limit'"],
+      ['`limit orders`', '`fills at the limit`'],
+    ])
+      expect(await hash(spec(suite, title)), `${suite} ${title}`).toBe(before);
+    // What a title is computed from is code, and so are the options beside it.
+    expect(await hash(spec('TITLE', "'fills'"))).not.toBe(before);
+    expect(await hash(spec("'orders'", '`fills ${TITLE}`'))).not.toBe(before);
+    expect(await hash(spec("'orders'", "'fills'", '{ retry: 2 }, '))).not.toBe(before);
+  });
+
   it('is the same for a test that moves to another line, as its id is', async () => {
     const before = await hashesAfter(TRADING_WEB, null);
     const moved = await hashesAfter(TRADING_WEB, [

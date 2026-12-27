@@ -1,5 +1,14 @@
 import type { InventoryDiff, TestChange, WorkspaceDiff } from './diff.ts';
-import type { Diagnostic, FixedWaits, Inventory, TestRecord, WorkspaceInventory } from './types.ts';
+import { unreplacedRemovals, type DiffFindingsOptions } from './diff-findings.ts';
+import type {
+  AuditReport,
+  AuditTestFinding,
+  Diagnostic,
+  FixedWaits,
+  Inventory,
+  TestRecord,
+  WorkspaceInventory,
+} from './types.ts';
 
 /** SARIF 2.1.0 severity level. */
 export type SarifLevel = 'error' | 'warning' | 'note';
@@ -88,6 +97,11 @@ const SCAN_RULES: SarifRule[] = [
   {
     id: 'test-inventory/file-not-run',
     shortDescription: { text: 'Test file is not collected by any runner configuration.' },
+    defaultConfiguration: { level: 'warning' },
+  },
+  {
+    id: 'test-inventory/uncollected-test-file',
+    shortDescription: { text: 'Candidate test file on disk is not collected by any runner configuration.' },
     defaultConfiguration: { level: 'warning' },
   },
   {
@@ -334,12 +348,91 @@ function scanResultsFor(inventory: Inventory): SarifResult[] {
   return results;
 }
 
-/** Formats static test quality findings and scan errors from an inventory or workspace inventory as a SARIF 2.1.0 log. */
-export function formatSarif(inventory: Inventory | WorkspaceInventory): SarifLog {
-  if ('inventories' in inventory) {
+function auditResultsFor({ findings }: AuditReport): SarifResult[] {
+  const resultsOf = (
+    rule: string,
+    level: SarifLevel,
+    items: readonly AuditTestFinding[],
+    textOf: (count: string, detail: string | null) => string,
+  ) =>
+    items.map((item): SarifResult => {
+      // The detail of an assertion finding starts with how many there are.
+      const count = Number.parseInt(item.detail ?? '', 10);
+      const text = `${textOf(`${count} ${count === 1 ? 'assertion' : 'assertions'}`, item.detail)}: ${item.fullName}`;
+      const { relativeFilePath: uri, lineStart: startLine } = item;
+      return {
+        ruleId: `test-inventory/${rule}`,
+        level,
+        message: { text },
+        locations: [{ physicalLocation: { artifactLocation: { uri }, region: { startLine } } }],
+        partialFingerprints: { 'testInventoryId/v1': item.id },
+      };
+    });
+  return [
+    ...findings.uncollectedFiles.map(({ relativeFilePath: uri }): SarifResult => ({
+      ruleId: 'test-inventory/uncollected-test-file',
+      level: 'warning',
+      message: { text: `No runner configuration collects this test file: ${uri}` },
+      locations: [{ physicalLocation: { artifactLocation: { uri }, region: { startLine: 1 } } }],
+    })),
+    ...resultsOf(
+      'focused-test',
+      'error',
+      findings.focusedTests,
+      () => 'Focused test (.only) can drop the rest of the suite',
+    ),
+    ...resultsOf(
+      'vacuous-assertion',
+      'warning',
+      findings.vacuousAssertions,
+      (count) => `Test has ${count} that always pass`,
+    ),
+    ...resultsOf(
+      'unawaited-assertion',
+      'warning',
+      findings.unawaitedAssertions,
+      (count) => `Test has ${count} it doesn't await`,
+    ),
+    ...resultsOf(
+      'ineffective-assertion',
+      'warning',
+      findings.ineffectiveAssertions,
+      (count) => `Test has ${count} that cannot fail it`,
+    ),
+    ...resultsOf(
+      'fixed-wait',
+      'note',
+      findings.fixedWaits.tests,
+      (_, detail) => `Test has fixed waits (${detail as string})`,
+    ),
+    ...resultsOf('empty-test', 'warning', findings.emptyTests, () => 'Active test has an empty body'),
+    ...resultsOf(
+      'no-assertions',
+      'note',
+      findings.assertionlessTests,
+      () => 'Active test has no recognized assertions',
+    ),
+    ...findings.scanErrors.map((diagnostic): SarifResult => ({
+      ruleId: 'test-inventory/scan-error',
+      level: 'error',
+      message: { text: diagnostic.message },
+      locations: [diagnosticLocation(diagnostic)],
+    })),
+  ];
+}
+
+/**
+ * Formats static test quality findings and scan errors from an inventory, a workspace inventory or an audit report as a
+ * SARIF 2.1.0 log. Only a report has the test files on disk that no runner collects.
+ */
+export function formatSarif(input: Inventory | WorkspaceInventory | AuditReport): SarifLog {
+  if ('findings' in input) {
+    return sarifLog(input.tool.version, SCAN_RULES, auditResultsFor(input));
+  }
+  if ('inventories' in input) {
     const seen = new Set<string>();
     const results: SarifResult[] = [];
-    for (const item of inventory.inventories) {
+    for (const item of input.inventories) {
       for (const result of scanResultsFor(item)) {
         const key = JSON.stringify(result);
         if (!seen.has(key)) {
@@ -348,16 +441,22 @@ export function formatSarif(inventory: Inventory | WorkspaceInventory): SarifLog
         }
       }
     }
-    return sarifLog(inventory.tool.version, SCAN_RULES, results);
+    return sarifLog(input.tool.version, SCAN_RULES, results);
   }
-  return sarifLog(inventory.tool.version, SCAN_RULES, scanResultsFor(inventory));
+  return sarifLog(input.tool.version, SCAN_RULES, scanResultsFor(input));
 }
 
-function diffResultsFor(change: TestChange, hashesComparable: boolean): SarifResult[] {
+function diffResultsFor(
+  change: TestChange,
+  hashesComparable: boolean,
+  unreplaced: ReadonlySet<TestRecord>,
+): SarifResult[] {
   const out: SarifResult[] = [];
   if (change.kinds.includes('removed')) {
     const test = change.before as TestRecord;
-    out.push(testResult('test-inventory/diff-removed-test', 'warning', `Removed test: ${test.fullName}`, test));
+    if (unreplaced.has(test)) {
+      out.push(testResult('test-inventory/diff-removed-test', 'warning', `Removed test: ${test.fullName}`, test));
+    }
     return out;
   }
   const after = change.after as TestRecord;
@@ -527,12 +626,17 @@ function diffResultsFor(change: TestChange, hashesComparable: boolean): SarifRes
   return out;
 }
 
-/** Formats test regressions from an inventory or workspace diff as a SARIF 2.1.0 log. */
-export function formatDiffSarif(diff: InventoryDiff | WorkspaceDiff): SarifLog {
-  const testResults =
-    'diffs' in diff
-      ? diff.diffs.flatMap((entry) => entry.changes.flatMap((change) => diffResultsFor(change, entry.hashesComparable)))
-      : diff.changes.flatMap((change) => diffResultsFor(change, diff.hashesComparable));
+/**
+ * Formats test regressions from an inventory or workspace diff as a SARIF 2.1.0 log. As in `diffFindings()`, a removed
+ * test is left out when another replaced it, or when the code it tested is among `deletedFiles`.
+ */
+export function formatDiffSarif(diff: InventoryDiff | WorkspaceDiff, options: DiffFindingsOptions = {}): SarifLog {
+  const deleted = new Set(options.deletedFiles);
+  const forInventoryDiff = (entry: InventoryDiff) => {
+    const unreplaced = unreplacedRemovals(entry, deleted);
+    return entry.changes.flatMap((change) => diffResultsFor(change, entry.hashesComparable, unreplaced));
+  };
+  const testResults = 'diffs' in diff ? diff.diffs.flatMap(forInventoryDiff) : forInventoryDiff(diff);
   const guardrailResults: SarifResult[] = diff.guardrails.map((item) => ({
     ruleId: 'test-inventory/diff-guardrail-weakened',
     level: 'warning',

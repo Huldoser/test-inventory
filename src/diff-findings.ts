@@ -1,4 +1,4 @@
-import { assertionsWeakened, isDisabled, without } from './assertion-diff.ts';
+import { assertionsWeakened, isDisabled, isWholeValueAssertion, without } from './assertion-diff.ts';
 import type { GuardrailChange, InventoryDiff, TestChange, TestRecord, WorkspaceDiff } from './types.ts';
 
 /** Categories of findings in an `InventoryDiff` or `WorkspaceDiff` that `diff --fail-on` can gate on, besides `any`. */
@@ -77,6 +77,39 @@ function byFile(changes: readonly TestChange[]): Map<string, FileChanges> {
   return files;
 }
 
+/** Dependencies that say nothing about what a test is for: configs, and what only tests use. */
+const NOT_TESTED =
+  /(?:^|\/)(?:package\.json|tsconfig[^/]*\.json|bunfig\.toml|jasmine\.[^/]+|\.mocharc\.[^/]+)$|(?:^|\/)(?:__\w+__|tests?|specs?|e2e|cypress|fixtures)\//i;
+const CONFIG_WORD = /^conf(?:ig)?$/i;
+const BARREL = /(?:^|\/)(?:index|mod)\.[cm]?[jt]sx?$/i;
+
+/** Whether a file is a config or only tests use it. The name is split, as a pattern for `*.config.*` can run slowly. */
+function isNotTested(file: string): boolean {
+  const parts = file.slice(file.lastIndexOf('/') + 1).split('.');
+  return NOT_TESTED.test(file) || parts.slice(1, -1).some((part) => CONFIG_WORD.test(part));
+}
+
+/** What a file's name says it is about: `fees` for `fees.test.ts`, `fees.ts` and `fees/index.ts`. */
+function subjectOf(file: string): string {
+  const [name, folder] = file.split('/').reverse();
+  return (BARREL.test(file) && folder ? folder : name)
+    .replace(/\.[cm]?[jt]sx?$/i, '')
+    .replace(/[._-](?:test|spec|cy|e2e)$|^test-/i, '')
+    .toLowerCase();
+}
+
+/**
+ * Whether the code a test was for is gone. A test depends on all its imports lead to, so one deleted file among them
+ * isn't enough: it must be the one the test file is named after, or else all of its code, barrels aside.
+ */
+function isTestedCodeDeleted(test: TestRecord, deleted: ReadonlySet<string>): boolean {
+  const code = test.dependencies.filter((file) => file !== test.relativeFilePath && !isNotTested(file));
+  const named = code.filter((file) => subjectOf(file) === subjectOf(test.relativeFilePath));
+  const modules = code.filter((file) => !BARREL.test(file));
+  const tested = [named, modules, code].find((files) => files.length > 0);
+  return tested?.every((file) => deleted.has(file)) === true;
+}
+
 /** Whether other tests check what a removed one did, or the code it tested is gone. */
 function isReplaced(
   test: TestRecord,
@@ -85,13 +118,31 @@ function isReplaced(
   deleted: ReadonlySet<string>,
 ): boolean {
   if (isDisabled(test)) return true;
-  if (test.dependencies.some((file) => file !== test.relativeFilePath && deleted.has(file))) return true;
+  if (isTestedCodeDeleted(test, deleted)) return true;
   // The same test in another file, with a body that changed on the way.
   if (added.get(test.title)?.some((other) => !assertionsWeakened(test, other))) return true;
   const file = files.get(test.relativeFilePath) as FileChanges;
-  if (file.tabulated || (file.tests >= 0 && file.assertions >= 0)) return true;
+  if (file.tabulated) return true;
   const checks = test.specificAssertions;
+  if (checks.length === 0) return file.tests >= 0 && file.assertions >= 0;
+  if (file.gained.some(isWholeValueAssertion)) return true;
   return without(checks, file.gained).length < checks.length && checks.every((assertion) => file.has.has(assertion));
+}
+
+/** The removed tests in `diff` that no other test replaced and whose tested code was not deleted. */
+export function unreplacedRemovals(diff: InventoryDiff, deleted: ReadonlySet<string>): Set<TestRecord> {
+  const files = byFile(diff.changes);
+  const added = new Map<string, TestRecord[]>();
+  for (const { before, after } of diff.changes) {
+    if (before === null && !isDisabled(after)) added.set(after.title, [...(added.get(after.title) ?? []), after]);
+  }
+  const unreplaced = new Set<TestRecord>();
+  for (const { before, after } of diff.changes) {
+    if (after === null && (!diff.hashesComparable || !isReplaced(before, files, added, deleted))) {
+      unreplaced.add(before);
+    }
+  }
+  return unreplaced;
 }
 
 function plural(count: number, noun: string): string {
@@ -100,18 +151,14 @@ function plural(count: number, noun: string): string {
 
 function testFindings(diff: InventoryDiff, deleted: ReadonlySet<string>): DiffFinding[] {
   const findings: DiffFinding[] = [];
-  const files = byFile(diff.changes);
-  const added = new Map<string, TestRecord[]>();
-  for (const { before, after } of diff.changes) {
-    if (before === null && !isDisabled(after)) added.set(after.title, [...(added.get(after.title) ?? []), after]);
-  }
+  const unreplaced = unreplacedRemovals(diff, deleted);
   for (const { kinds, before, after } of diff.changes) {
     const add = (category: DiffFindingCategory, message: string) => {
       const { relativeFilePath, lineStart, fullName } = after ?? before;
       findings.push({ category, relativeFilePath, lineStart, fullName, message });
     };
     if (after === null) {
-      if (!diff.hashesComparable || !isReplaced(before, files, added, deleted)) {
+      if (unreplaced.has(before)) {
         add('removed', 'The test was removed, and no other test checks what it did.');
       }
       continue;

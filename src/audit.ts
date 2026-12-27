@@ -1,34 +1,25 @@
 import path from 'node:path';
 import type { InventoryDiff, WorkspaceDiff } from './diff.ts';
 import { diffFindings, type DiffFindingCategory, type DiffFindingsOptions } from './diff-findings.ts';
+import { gitIgnoredGlobs } from './git.ts';
 import { findCandidateTestFiles, unknownSelection } from './guardrails.ts';
 import { checkObject, OptionsError, type WorkspaceScanOptions } from './options.ts';
-import type { Diagnostic, Framework, Summary, TestRecord, Tool, WorkspaceInventory } from './types.ts';
+import type {
+  AuditReport,
+  AuditTestFinding,
+  AuditUncollectedFile,
+  Diagnostic,
+  Framework,
+  HookCounts,
+  Inventory,
+  SuiteRecord,
+  TestRecord,
+  WorkspaceInventory,
+} from './types.ts';
 import { toolVersion } from './version.ts';
 import { scanWorkspace } from './workspace.ts';
 
-/** Test-level finding inside an `AuditReport`. */
-export interface AuditTestFinding {
-  framework: Framework;
-  id: string;
-  relativeFilePath: string;
-  lineStart: number;
-  fullName: string;
-  detail: string | null;
-}
-
-/** Uncollected candidate test file on disk discovered during an audit. */
-export interface AuditUncollectedFile {
-  relativeFilePath: string;
-}
-
-/** Summary of fixed-wait / hardcoded sleep calls across a workspace audit. */
-export interface AuditFixedWaits {
-  testCount: number;
-  totalPerTestMs: number;
-  totalSharedHookMs: number;
-  tests: AuditTestFinding[];
-}
+export type { AuditFixedWaits, AuditReport, AuditTestFinding, AuditUncollectedFile } from './types.ts';
 
 /** Categories inside an `AuditReport` that `--fail-on` can gate on. */
 export type AuditFailCategory =
@@ -47,29 +38,6 @@ export type AuditFailCategory =
 
 /** Categories inside an `InventoryDiff` or `WorkspaceDiff` that `diff --fail-on` can gate on. */
 export type DiffFailCategory = DiffFindingCategory | 'any';
-
-/** Output of `auditWorkspace()`: zero-execution health scorecard across all detected runners and candidate test files. */
-export interface AuditReport {
-  schemaVersion: 1;
-  tool: Tool;
-  frameworks: Framework[];
-  summary: Summary;
-  findings: {
-    uncollectedFiles: AuditUncollectedFile[];
-    /** Test files the scan can't tell about, as their package has a config whose test files it could not work out. */
-    unknownFiles: AuditUncollectedFile[];
-    focusedTests: AuditTestFinding[];
-    unawaitedAssertions: AuditTestFinding[];
-    vacuousAssertions: AuditTestFinding[];
-    ineffectiveAssertions: AuditTestFinding[];
-    emptyTests: AuditTestFinding[];
-    assertionlessTests: AuditTestFinding[];
-    skippedWithoutReason: AuditTestFinding[];
-    skippedTests: AuditTestFinding[];
-    fixedWaits: AuditFixedWaits;
-    scanErrors: Diagnostic[];
-  };
-}
 
 const AUDIT_FAIL_CATEGORIES: readonly AuditFailCategory[] = [
   'uncollected',
@@ -114,8 +82,49 @@ function toFinding(framework: Framework, test: TestRecord, detail: string | null
   };
 }
 
-/** Builds an `AuditReport` from an existing `WorkspaceInventory` and optional root directory for uncollected-file checks. */
-export function buildAuditReport(workspace: WorkspaceInventory, root?: string): AuditReport {
+function hasSharedHook(hooks: HookCounts): boolean {
+  return hooks.beforeAll + hooks.afterAll + hooks.aroundAll > 0;
+}
+
+/**
+ * The fixed waits in the `beforeAll`, `afterAll` and `aroundAll` hooks of an inventory, each counted once. A test only
+ * says what those of its file and its suites come to, so each level adds what it waits more than the one around it. When
+ * every describe in a level has a hook and nothing else is there, that can be less than the hooks wait, never more.
+ */
+function sharedHookMsOf({ files, suites, tests }: Inventory): number {
+  const direct = new Map<string, number>();
+  for (const { relativeFilePath, suiteId, fixedWaits } of tests) {
+    if (!fixedWaits) continue;
+    const level = suiteId ?? relativeFilePath;
+    direct.set(level, Math.max(direct.get(level) ?? 0, fixedWaits.sharedHookMs));
+  }
+  const inside = new Map<string, SuiteRecord[]>();
+  for (const suite of suites) {
+    const level = suite.parentId ?? suite.relativeFilePath;
+    inside.set(level, [...(inside.get(level) ?? []), suite]);
+  }
+  const suitesIn = (level: string) => inside.get(level) ?? [];
+  /** The least any test in a level waits; infinite without tests. */
+  const least = (level: string): number =>
+    direct.get(level) ?? Math.min(...suitesIn(level).map((suite) => least(suite.id)));
+  const added = (level: string, hooks: HookCounts, around: number): number => {
+    if (least(level) === Infinity) return 0;
+    // Without a test of its own, a level with a hook waits what all the suites in it have in common.
+    const here = Math.max(around, direct.get(level) ?? (hasSharedHook(hooks) ? least(level) : around));
+    return suitesIn(level).reduce((sum, suite) => sum + added(suite.id, suite.hooks, here), here - around);
+  };
+  return files.reduce((sum, file) => sum + added(file.relativeFilePath, file.hooks, 0), 0);
+}
+
+/**
+ * Builds an `AuditReport` from an existing `WorkspaceInventory`, with the test files on disk that no runner collects when
+ * given the root to look in, and the globs to `ignore` there.
+ */
+export function buildAuditReport(
+  workspace: WorkspaceInventory,
+  root?: string,
+  ignore: readonly string[] = [],
+): AuditReport {
   const collected = new Set<string>();
   const notRunFiles = new Set<string>();
   const unknownFiles: AuditUncollectedFile[] = [];
@@ -135,6 +144,7 @@ export function buildAuditReport(workspace: WorkspaceInventory, root?: string): 
   const seenErrors = new Set<string>();
 
   for (const inv of workspace.inventories) {
+    totalSharedHookMs += sharedHookMsOf(inv);
     const invNotRun = new Set(inv.diagnostics.filter((d) => d.code === 'file-not-run').map((d) => d.relativeFilePath));
     for (const filePath of invNotRun) notRunFiles.add(filePath);
     for (const file of inv.files) {
@@ -168,14 +178,14 @@ export function buildAuditReport(workspace: WorkspaceInventory, root?: string): 
       }
       if (test.state === 'skip' || test.state === 'fixme' || test.state === 'todo') {
         skippedTests.push(toFinding(inv.framework, test, test.reason ?? test.condition ?? test.state));
-        if (test.reason === null) {
+        // A test still to be written says so itself, and a comment above a skipped one is taken for its reason.
+        if (test.state !== 'todo' && test.reason === null && test.comments.length === 0) {
           skippedWithoutReason.push(toFinding(inv.framework, test, test.condition ?? test.state));
         }
       }
       if (test.fixedWaits && (test.fixedWaits.perTestMs > 0 || test.fixedWaits.hasNonLiteral)) {
         waitTestCount++;
         totalPerTestMs += test.fixedWaits.perTestMs;
-        totalSharedHookMs += test.fixedWaits.sharedHookMs;
         const label =
           test.fixedWaits.perTestMs > 0 && test.fixedWaits.hasNonLiteral
             ? `${test.fixedWaits.perTestMs}ms + dynamic wait`
@@ -189,8 +199,10 @@ export function buildAuditReport(workspace: WorkspaceInventory, root?: string): 
 
   for (const filePath of collected) notRunFiles.delete(filePath);
   if (root !== undefined) {
-    const mayRun = unknownSelection(workspace, path.resolve(root));
-    for (const candidate of findCandidateTestFiles(path.resolve(root))) {
+    const resolvedRoot = path.resolve(root);
+    const mayRun = unknownSelection(workspace, resolvedRoot);
+    const ignored = [...ignore, ...gitIgnoredGlobs(resolvedRoot)];
+    for (const candidate of findCandidateTestFiles(resolvedRoot, ignored, workspace.frameworks)) {
       if (collected.has(candidate) || notRunFiles.has(candidate)) continue;
       if (mayRun(candidate)) unknownFiles.push({ relativeFilePath: candidate });
       else notRunFiles.add(candidate);
@@ -232,7 +244,7 @@ export async function auditWorkspace(options: WorkspaceScanOptions = {}): Promis
   const checked = checkObject(options, 'options');
   const workspace = await scanWorkspace(options);
   const root = typeof checked.root === 'string' && checked.root !== '' ? path.resolve(checked.root) : process.cwd();
-  return buildAuditReport(workspace, options.patterns === undefined ? root : undefined);
+  return buildAuditReport(workspace, options.patterns === undefined ? root : undefined, options.ignore);
 }
 
 /** Formats an `AuditReport` as a concise human-readable terminal/Markdown scorecard. */
@@ -270,9 +282,15 @@ export function formatAuditText(report: AuditReport, maxPerSection = 10): string
   showFindings('Active tests without recognized assertions', findings.assertionlessTests);
   showFindings('Disabled tests without a reason', findings.skippedWithoutReason);
 
-  if (findings.fixedWaits.testCount > 0) {
-    const seconds = (findings.fixedWaits.totalPerTestMs / 1000).toFixed(1);
-    lines.push('', `Fixed waits / sleeps (${findings.fixedWaits.testCount} tests, ${seconds}s per-test total):`);
+  const { totalPerTestMs, totalSharedHookMs } = findings.fixedWaits;
+  const hasFixedWaits = findings.fixedWaits.testCount > 0 || totalSharedHookMs > 0;
+  if (hasFixedWaits) {
+    const seconds = (totalPerTestMs / 1000).toFixed(1);
+    const shared = totalSharedHookMs > 0 ? `, ${(totalSharedHookMs / 1000).toFixed(1)}s in shared hooks` : '';
+    lines.push(
+      '',
+      `Fixed waits / sleeps (${findings.fixedWaits.testCount} tests, ${seconds}s per-test total${shared}):`,
+    );
     for (const item of findings.fixedWaits.tests.slice(0, maxPerSection)) {
       lines.push(`  - ${item.relativeFilePath}:${item.lineStart} — ${item.fullName} [${item.detail as string}]`);
     }
@@ -300,7 +318,7 @@ export function formatAuditText(report: AuditReport, maxPerSection = 10): string
     findings.emptyTests.length +
     findings.assertionlessTests.length +
     findings.skippedWithoutReason.length +
-    findings.fixedWaits.testCount +
+    (hasFixedWaits ? 1 : 0) +
     findings.scanErrors.length;
 
   if (issueCount === 0) {

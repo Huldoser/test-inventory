@@ -2,7 +2,10 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseDiffFailOn } from './audit.ts';
+import { folders } from './framework-version.ts';
+import { editJsonc } from './jsonc-edit.ts';
 import { checkFlag, checkObject, invalid, OptionsError, toPosixPath } from './options.ts';
+import { parseJsonc } from './resolve.ts';
 import { toolVersion } from './version.ts';
 
 /** Agent or git hook target supported by `initHooks()`. */
@@ -45,19 +48,6 @@ const OLD_FAIL_ON = 'focused,newly-skipped,assertions-weakened,vacuous,unawaited
 /** Seconds a hook may take, as a large suite is scanned twice. */
 const TIMEOUT = 120;
 
-/** Whether the project installs test-inventory itself, so that its own version runs. */
-function isInstalled(root: string): boolean {
-  try {
-    const manifest = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')) as Record<string, unknown>;
-    return ['dependencies', 'devDependencies'].some((key) => {
-      const packages = manifest[key];
-      return typeof packages === 'object' && packages !== null && 'test-inventory' in packages;
-    });
-  } catch {
-    return false;
-  }
-}
-
 /** The hook folder git uses for a folder, whatever `core.hooksPath` or a worktree makes of it; null outside git. */
 function gitHooksFolder(root: string): { toplevel: string; folder: string } | null {
   try {
@@ -68,6 +58,29 @@ function gitHooksFolder(root: string): { toplevel: string; folder: string } | nu
   } catch {
     return null;
   }
+}
+
+/** Whether a folder's package.json lists test-inventory. */
+function listsTestInventory(folder: string): boolean {
+  const manifest = path.join(folder, 'package.json');
+  if (!existsSync(manifest)) return false;
+  const { dependencies, devDependencies } = (parseJsonc(readFileSync(manifest, 'utf8')) ?? {}) as Record<
+    string,
+    unknown
+  >;
+  return [dependencies, devDependencies].some(
+    (packages) => typeof packages === 'object' && packages !== null && 'test-inventory' in packages,
+  );
+}
+
+/** Whether the project installs test-inventory itself, in its own package.json or in one above it in the repository. */
+function isInstalled(folder: string): boolean {
+  const root = realpathSync.native(folder);
+  const git = gitHooksFolder(root);
+  const top = git ? realpathSync.native(git.toplevel) : root;
+  return folders(root)
+    .filter((folder) => !path.relative(top, folder).startsWith('..'))
+    .some(listsTestInventory);
 }
 
 function detectTargets(root: string): HookTarget[] {
@@ -98,15 +111,29 @@ function parseTargets(raw: unknown, root: string): HookTarget[] {
   return result;
 }
 
-function readJsonObject(file: string): Record<string, unknown> {
-  if (!existsSync(file)) return {};
-  const raw = readFileSync(file, 'utf8').trim();
-  if (raw === '') return {};
-  const parsed: unknown = JSON.parse(raw);
+/** An agent's settings, which may have comments, as these agents read them; empty without a file. */
+function readSettings(file: string): Record<string, unknown> {
+  const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
+  if (text.trim() === '') return {};
+  const parsed = parseJsonc(text);
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error(`${path.basename(file)} must hold a JSON object.`);
   }
   return parsed as Record<string, unknown>;
+}
+
+/** The new text of a settings file. One with comments is changed only where it must be, so that they stay. */
+function writeSettings(file: string, before: Record<string, unknown>, after: Record<string, unknown>): string {
+  const plain = `${JSON.stringify(after, null, 2)}\n`;
+  const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
+  if (text.trim() === '') return plain;
+  if (JSON.stringify(before) === JSON.stringify(after)) return text;
+  try {
+    JSON.parse(text);
+    return plain;
+  } catch {
+    return editJsonc(text, before, after);
+  }
 }
 
 /** A file to write once every target is known to work, so that a failure leaves no half-installed hooks. */
@@ -121,26 +148,58 @@ function planned(target: HookTarget, root: string, file: string, command: string
   return { target, relativeFilePath: toPosixPath(path.relative(root, file)), status, command, file, content };
 }
 
-/** Where each agent keeps its hooks, the events a session starts and an answer ends with, and how a hook is written. */
+/** An event a hook runs on; `only` and `when` narrow it, in the entry and in the hook inside it. */
+interface HookEvent {
+  name: string;
+  only?: { matcher: string };
+  when?: { if: string };
+}
+
+/**
+ * Where each agent keeps its hooks, the events that start a session, come before a shell command and end the agent's
+ * turn, and how a hook is written.
+ */
 const AGENTS: Record<
   Exclude<HookTarget, 'git'>,
-  { file: string; events: [string, string]; entry: (command: string) => object }
+  { file: string; events: HookEvent[]; entry: (command: string, event: HookEvent) => object }
 > = {
   claude: {
     file: '.claude/settings.json',
-    events: ['SessionStart', 'Stop'],
-    entry: (command) => ({ hooks: [{ type: 'command', command, timeout: TIMEOUT }] }),
+    events: [
+      { name: 'SessionStart' },
+      // Without `if`, npx would start for every shell command.
+      { name: 'PreToolUse', only: { matcher: 'Bash' }, when: { if: 'Bash(git *)' } },
+      { name: 'Stop' },
+    ],
+    entry: (command, { only, when }) => ({
+      ...only,
+      hooks: [{ type: 'command', ...when, command, timeout: TIMEOUT }],
+    }),
   },
   cursor: {
     file: '.cursor/hooks.json',
-    events: ['sessionStart', 'stop'],
-    entry: (command) => ({ command, timeout: TIMEOUT }),
+    events: [
+      { name: 'sessionStart' },
+      {
+        name: 'beforeShellExecution',
+        only: { matcher: '\\bgit\\b[\\s\\S]*\\bcommit\\b[\\s\\S]*\\s[\'"]?-(?:-no-veri|[a-zA-Z]*n)' },
+      },
+      { name: 'stop' },
+    ],
+    entry: (command, { only }) => ({ command, ...only, timeout: TIMEOUT }),
   },
   gemini: {
     file: '.gemini/settings.json',
-    events: ['SessionStart', 'AfterAgent'],
+    events: [
+      { name: 'SessionStart' },
+      { name: 'BeforeTool', only: { matcher: 'run_shell_command' } },
+      { name: 'AfterAgent' },
+    ],
     // Gemini CLI counts in milliseconds.
-    entry: (command) => ({ hooks: [{ name: 'test-inventory', type: 'command', command, timeout: TIMEOUT * 1000 }] }),
+    entry: (command, { only }) => ({
+      ...only,
+      hooks: [{ name: 'test-inventory', type: 'command', command, timeout: TIMEOUT * 1000 }],
+    }),
   },
 };
 
@@ -172,7 +231,7 @@ function planAgent(
 ): PlannedFile {
   const { file: name, events, entry } = AGENTS[target];
   const file = path.join(root, name);
-  const settings = readJsonObject(file);
+  const settings = readSettings(file);
   const existing = settings.hooks;
   const hooks =
     typeof existing === 'object' && existing !== null && !Array.isArray(existing)
@@ -180,18 +239,16 @@ function planAgent(
       : {};
   const command = commandFor(target, JSON.stringify(hooks, null, 2));
   for (const event of events) {
-    const list = Array.isArray(hooks[event]) ? (hooks[event] as unknown[]) : [];
+    const list = Array.isArray(hooks[event.name]) ? (hooks[event.name] as unknown[]) : [];
     const others = withoutOurs(list);
-    const own = JSON.stringify(entry(command));
+    const built = entry(command, event);
+    const own = JSON.stringify(built);
     // One that is already there keeps its place among the others.
-    const isInstalled = list.length === others.length + 1 && list.some((item) => JSON.stringify(item) === own);
-    if (!isInstalled) hooks[event] = [...others, entry(command)];
+    const alreadyThere = list.length === others.length + 1 && list.some((item) => JSON.stringify(item) === own);
+    if (!alreadyThere) hooks[event.name] = [...others, built];
   }
   const version = target === 'cursor' ? { version: 1 } : {};
-  const next = { ...version, ...settings, hooks };
-  // A file that already says this keeps its own formatting.
-  const same = existsSync(file) && JSON.stringify(next) === JSON.stringify(settings);
-  return planned(target, root, file, command, same ? readFileSync(file, 'utf8') : `${JSON.stringify(next, null, 2)}\n`);
+  return planned(target, root, file, command, writeSettings(file, settings, { ...version, ...settings, hooks }));
 }
 
 /** The pre-commit file for a folder, given by its real path, as git gives its own. */
@@ -213,18 +270,27 @@ function planGit(folder: string, commandFor: (target: HookTarget, installed: str
   const command = `${commandFor('git', existing ?? '')}${at}`;
   const lines = (existing ?? '#!/bin/sh\nset -e\n').split('\n');
   const ours = lines.findIndex((line) => !line.trimStart().startsWith('#') && OURS.test(line));
-  if (ours !== -1) lines[ours] = command;
+  // A script that ends by leaving with 0 must not get there after a check that failed.
+  const leaves = /\n[ \t]*exit(?:[ \t]+0)?[ \t]*;?[ \t]*(?:#.*)?\s*$/.test(existing ?? '');
+  const line = leaves ? `${command} || exit 1` : command;
+  if (ours !== -1) lines[ours] = line;
   else {
-    while (lines.at(-1) === '') lines.pop();
-    lines.push('', '# test-inventory: refuse a commit that weakens the tests', command, '');
+    const dropBlank = () => {
+      while (lines.at(-1)?.trim() === '') lines.pop();
+    };
+    dropBlank();
+    const last = leaves ? ['', ...lines.splice(-1)] : [];
+    dropBlank();
+    lines.push('', '# test-inventory: refuse a commit that weakens the tests', line, ...last, '');
   }
   return planned('git', root, file, command, lines.join('\n'));
 }
 
 /**
  * Installs hooks for Claude Code, Cursor and Gemini CLI, and git's `pre-commit`, that run `test-inventory hook`. An
- * agent is sent back once to each change that weakens the tests since its session started; a commit with one is
- * refused. Hooks an earlier version installed are replaced, and every other hook is kept.
+ * agent is sent back once to each change that weakens the tests since its session started, and can't run
+ * `git commit --no-verify`; a commit with weakened tests is refused. Hooks an earlier version installed are replaced,
+ * and every other hook is kept.
  */
 export function initHooks(options: InitHooksOptions = {}): InitHooksResult {
   const checked = checkObject(options, 'options');

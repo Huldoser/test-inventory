@@ -185,7 +185,7 @@
     {
       "id": "83c27e0dac74896b",
       "bodyHash": "a98f072dce360d4b",
-      "dependencyHash": "c310a0a4f87293a2",
+      "dependencyHash": "e7c56fc9eab16aed",
       "dependencies": [
         "bunfig.toml",
         "src/quotes/spread.test.ts",
@@ -289,7 +289,7 @@
     {
       "id": "2f0b4c08897a46cf",
       "bodyHash": "dcbf4487c6493bc6",
-      "dependencyHash": "c3cb5dc6790b23e4",
+      "dependencyHash": "18ad24d89c639afb",
       "dependencies": [
         "bunfig.toml",
         "src/quotes/spread.test.ts",
@@ -393,7 +393,7 @@
     {
       "id": "7ba6f8b1330a625d",
       "bodyHash": "6252cb86f167c584",
-      "dependencyHash": "4ec306ac06967199",
+      "dependencyHash": "2f01e2ae96d43eff",
       "dependencies": [
         "bunfig.toml",
         "src/quotes/spread.test.ts"
@@ -494,7 +494,7 @@
     {
       "id": "15a95bc287a26a33",
       "bodyHash": null,
-      "dependencyHash": "32d93d1518aa2957",
+      "dependencyHash": "635eae278388c0b5",
       "dependencies": [
         "bunfig.toml",
         "src/quotes/spread.test.ts"
@@ -595,7 +595,7 @@
     {
       "id": "46c673f56a6fd61d",
       "bodyHash": "bbb6bbf869a9c4fb",
-      "dependencyHash": "1f2260f4af224a46",
+      "dependencyHash": "23a05508f70dde90",
       "dependencies": [
         "bunfig.toml",
         "src/quotes/spread.test.ts",
@@ -701,7 +701,7 @@
     {
       "id": "0b8a439f679a19e1",
       "bodyHash": "6252cb86f167c584",
-      "dependencyHash": "10466c2c1ca02eb6",
+      "dependencyHash": "33c2e2542006cd9d",
       "dependencies": [
         "bunfig.toml",
         "src/quotes/spread.test.ts"

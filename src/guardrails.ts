@@ -1,13 +1,22 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { parseFile } from './parse.ts';
-import { childNodes } from './ast.ts';
-import { parseJsonc } from './resolve.ts';
+import type { Expression, Node } from 'oxc-parser';
+import picomatch from 'picomatch';
+import { childNodes, propertyName } from './ast.ts';
+import { readConfigGates } from './config-gates.ts';
+import { normalizePattern } from './files.ts';
 import { toPosixPath } from './options.ts';
-import type { GuardrailChange, GuardrailKind, Inventory, WorkspaceInventory } from './types.ts';
-import type { Node } from 'oxc-parser';
+import { parseFile } from './parse.ts';
+import { parseJsonc } from './resolve.ts';
+import type { Framework, GuardrailChange, GuardrailKind, Inventory, WorkspaceInventory } from './types.ts';
+import { workflowTests, type WorkflowTests } from './workflow-configs.ts';
 
 const CANDIDATE_TEST_FILE = /\.(?:test|spec|cy|e2e)\.[cm]?[jt]sx?$/i;
+/** The other names a runner finds test files by. Elsewhere, a file like `test-utils.ts` is a helper. */
+const OWN_CANDIDATES: Partial<Record<Framework, RegExp>> = {
+  bun: /_(?:test|spec)\.[cm]?[jt]sx?$/i,
+  node: /(?:^test-.+|.[-_]test)\.[cm]?[jt]s$/,
+};
 const IGNORED_CANDIDATE_DIRS = new Set([
   'node_modules',
   '.git',
@@ -26,6 +35,8 @@ const IGNORED_CANDIDATE_DIRS = new Set([
   'benchmarks',
 ]);
 const TEST_CALL_NAMES = new Set(['test', 'it', 'describe', 'suite']);
+/** Calls on those names that declare no test, as in a file of fixtures. */
+const NO_TEST = new Set(['extend', 'use', 'beforeEach', 'afterEach', 'beforeAll', 'afterAll', 'step', 'info']);
 const RUNNER_CONFIG_FILES = [
   'vitest.config.ts',
   'vitest.config.mts',
@@ -70,9 +81,11 @@ function chainRootName(node: Node): string | null {
 export function hasStaticTestCall(fileName: string, code: string): boolean {
   const parsed = parseFile(fileName, code);
   if (parsed.error !== null) return false;
+  const declaresTest = (callee: Expression): boolean =>
+    TEST_CALL_NAMES.has(chainRootName(callee) ?? '') &&
+    !(callee.type === 'MemberExpression' && NO_TEST.has(propertyName(callee) ?? ''));
   const visit = (node: Node): boolean =>
-    (node.type === 'CallExpression' && TEST_CALL_NAMES.has(chainRootName(node.callee) ?? '')) ||
-    childNodes(node).some(visit);
+    (node.type === 'CallExpression' && declaresTest(node.callee)) || childNodes(node).some(visit);
   return visit(parsed.program);
 }
 
@@ -102,8 +115,20 @@ export function unknownSelection(
   return (file) => [...packages].some((folder) => folder === '.' || file.startsWith(`${folder}/`));
 }
 
-/** Lists candidate test files under `root` that contain test calls on disk. */
-export function findCandidateTestFiles(root: string, ignoreSet: ReadonlySet<string> = new Set()): string[] {
+/**
+ * The files under `root` that look like test files of one of the runners and have a test in them, but for those of
+ * `ignore`.
+ */
+export function findCandidateTestFiles(
+  root: string,
+  ignore: readonly string[] = [],
+  frameworks: readonly Framework[] = [],
+): string[] {
+  const isIgnored = picomatch(
+    ignore.map((pattern) => normalizePattern(pattern)),
+    { dot: true },
+  );
+  const names = [CANDIDATE_TEST_FILE, ...frameworks.flatMap((framework) => OWN_CANDIDATES[framework] ?? [])];
   const found: string[] = [];
   const walk = (dir: string): void => {
     let entries;
@@ -116,10 +141,10 @@ export function findCandidateTestFiles(root: string, ignoreSet: ReadonlySet<stri
       if (entry.isSymbolicLink()) continue;
       const full = path.join(dir, entry.name);
       const rel = toPosixPath(path.relative(root, full));
-      if (ignoreSet.has(rel)) continue;
+      if (isIgnored(rel)) continue;
       if (entry.isDirectory()) {
         if (!entry.name.startsWith('.') && !IGNORED_CANDIDATE_DIRS.has(entry.name)) walk(full);
-      } else if (entry.isFile() && CANDIDATE_TEST_FILE.test(entry.name)) {
+      } else if (entry.isFile() && names.some((name) => name.test(entry.name))) {
         const text = readTextIfExists(full);
         if (text !== null && hasStaticTestCall(entry.name, text)) found.push(rel);
       }
@@ -127,6 +152,10 @@ export function findCandidateTestFiles(root: string, ignoreSet: ReadonlySet<stri
   };
   walk(root);
   return found.sort();
+}
+
+function frameworksOf(scanned: Inventory | WorkspaceInventory): readonly Framework[] {
+  return 'inventories' in scanned ? scanned.frameworks : [scanned.framework];
 }
 
 function collectedFilesOf(scanResult: Inventory | WorkspaceInventory): Set<string> {
@@ -220,12 +249,13 @@ function isNoopTestScript(cmd: string): boolean {
 }
 
 const RUNNER_CONFIG_SET = new Set<string>(['package.json', ...RUNNER_CONFIG_FILES]);
+const MAX_NESTED_CONFIG_DEPTH = 5;
 
 function collectNestedFiles(beforeRoot: string, afterRoot: string, names: ReadonlySet<string>): Set<string> {
   const found = new Set<string>();
   const collect = (root: string) => {
     const walk = (dir: string, depth: number) => {
-      if (depth > 3 || !existsSync(dir)) return;
+      if (depth > MAX_NESTED_CONFIG_DEPTH || !existsSync(dir)) return;
       const entries = readdirSync(dir, { withFileTypes: true });
       for (const entry of entries) {
         if (entry.isSymbolicLink()) continue;
@@ -252,10 +282,20 @@ function diffManifestScripts(beforeRoot: string, afterRoot: string): GuardrailCh
     const beforeManifest = readScripts(path.join(beforeRoot, rel));
     const afterManifest = readScripts(path.join(afterRoot, rel));
     if (!beforeManifest || !afterManifest) continue;
+    // The commands of the test scripts that are new here, one of which may be an old script under a new name.
+    const added = [...afterManifest.scripts].flatMap(([name, command]) =>
+      isTestScriptKey(name) && !beforeManifest.scripts.has(name) ? [command.trim()] : [],
+    );
     for (const [name, oldCmd] of beforeManifest.scripts) {
       if (!isTestScriptKey(name) || isNoopTestScript(oldCmd)) continue;
       const newCmd = afterManifest.scripts.get(name);
       if (newCmd === undefined) {
+        // `npm test` itself only runs the script of that name.
+        const renamed = name === 'test' ? -1 : added.indexOf(oldCmd.trim());
+        if (renamed !== -1) {
+          added.splice(renamed, 1);
+          continue;
+        }
         changes.push({
           kind: 'script-weakened',
           relativeFilePath: rel,
@@ -296,31 +336,6 @@ function diffManifestScripts(beforeRoot: string, afterRoot: string): GuardrailCh
   return changes;
 }
 
-const COVERAGE_METRICS = ['lines', 'functions', 'branches', 'statements'] as const;
-
-function extractCoverageThresholds(text: string): Map<string, number> {
-  const map = new Map<string, number>();
-  // Only inspect blocks that mention coverage thresholds so unrelated `lines:` properties are ignored.
-  if (!/coverage/i.test(text)) return map;
-  for (const metric of COVERAGE_METRICS) {
-    const regex = new RegExp(`["']?\\b${metric}\\b["']?\\s*:\\s*(-?\\d+(?:\\.\\d+)?)`, 'g');
-    for (const match of text.matchAll(regex)) {
-      const value = Number(match[1]);
-      const prev = map.get(metric);
-      if (prev === undefined || value > prev) map.set(metric, value);
-    }
-  }
-  return map;
-}
-
-function hasForbidOnlyEnabled(text: string): boolean {
-  return /\bforbidOnly\s*:\s*(?:true|Boolean\(process\.env\.CI\)|!!process\.env\.CI)/.test(text);
-}
-
-function hasForbidOnlyDisabled(text: string): boolean {
-  return /\bforbidOnly\s*:\s*false\b/.test(text) || !/\bforbidOnly\b/.test(text);
-}
-
 function diffRunnerConfigs(beforeRoot: string, afterRoot: string): GuardrailChange[] {
   const changes: GuardrailChange[] = [];
   const candidates = collectNestedFiles(beforeRoot, afterRoot, RUNNER_CONFIG_SET);
@@ -329,28 +344,31 @@ function diffRunnerConfigs(beforeRoot: string, afterRoot: string): GuardrailChan
     const afterText = readTextIfExists(path.join(afterRoot, rel));
     if (beforeText === null || afterText === null || beforeText === afterText) continue;
 
-    const beforeCov = extractCoverageThresholds(beforeText);
-    const afterCov = extractCoverageThresholds(afterText);
-    for (const [metric, oldVal] of beforeCov) {
-      const newVal = afterCov.get(metric);
-      if (newVal === undefined) {
+    const before = readConfigGates(rel, beforeText);
+    const after = readConfigGates(rel, afterText);
+    if (!before || !after) continue;
+    for (const [key, { scope, metric, value }] of before.coverage) {
+      const files = scope === 'global' ? '' : ` for "${scope}"`;
+      const next = after.coverage.get(key);
+      if (next === undefined) {
+        if (after.isCoverageUnknown) continue;
         changes.push({
           kind: 'coverage-lowered',
           relativeFilePath: rel,
           lineStart: lineOfSubstring(afterText, 'coverage'),
-          message: `Removed ${metric} coverage threshold (was ${oldVal}%) in ${rel}.`,
+          message: `Removed ${metric} coverage threshold${files} (was ${value}%) in ${rel}.`,
         });
-      } else if (newVal < oldVal) {
+      } else if (next.value < value) {
         changes.push({
           kind: 'coverage-lowered',
           relativeFilePath: rel,
-          lineStart: lineOfSubstring(afterText, metric),
-          message: `Lowered ${metric} coverage threshold from ${oldVal}% to ${newVal}% in ${rel}.`,
+          lineStart: next.lineStart,
+          message: `Lowered ${metric} coverage threshold${files} from ${value}% to ${next.value}% in ${rel}.`,
         });
       }
     }
 
-    if (hasForbidOnlyEnabled(beforeText) && hasForbidOnlyDisabled(afterText)) {
+    if (before.forbidsOnly && !after.forbidsOnly) {
       changes.push({
         kind: 'forbid-only-disabled',
         relativeFilePath: rel,
@@ -362,36 +380,53 @@ function diffRunnerConfigs(beforeRoot: string, afterRoot: string): GuardrailChan
   return changes;
 }
 
+function readWorkflows(root: string): Map<string, { text: string; tests: WorkflowTests }> {
+  const folder = path.join(root, '.github', 'workflows');
+  const found = new Map<string, { text: string; tests: WorkflowTests }>();
+  if (!existsSync(folder)) return found;
+  for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    if (!entry.isFile() || !/\.ya?ml$/i.test(entry.name)) continue;
+    const text = String(readTextIfExists(path.join(folder, entry.name)));
+    found.set(`.github/workflows/${entry.name}`, { text, tests: workflowTests(text) });
+  }
+  return found;
+}
+
 function diffWorkflowFiles(beforeRoot: string, afterRoot: string): GuardrailChange[] {
   const changes: GuardrailChange[] = [];
-  const dir = path.join(afterRoot, '.github', 'workflows');
-  if (!existsSync(dir)) return changes;
-  const entries = readdirSync(dir, { withFileTypes: true });
-  for (const entry of entries) {
-    if (!entry.isFile() || !/\.(?:yml|yaml)$/i.test(entry.name)) continue;
-    const rel = `.github/workflows/${entry.name}`;
-    const beforeText = readTextIfExists(path.join(beforeRoot, rel));
-    const afterText = readTextIfExists(path.join(afterRoot, rel));
-    if (beforeText === null || afterText === null || beforeText === afterText) continue;
-
-    const countMatches = (text: string, re: RegExp) => [...text.matchAll(re)].length;
-    const continueOnError = /^\s*(?:-\s*)?continue-on-error\s*:\s*true\b/gm;
-    if (countMatches(afterText, continueOnError) > countMatches(beforeText, continueOnError)) {
-      changes.push({
-        kind: 'workflow-weakened',
-        relativeFilePath: rel,
-        lineStart: lineOfSubstring(afterText, 'continue-on-error'),
-        message: `Added continue-on-error: true in workflow ${rel}.`,
-      });
+  const before = readWorkflows(beforeRoot);
+  const after = readWorkflows(afterRoot);
+  // The test steps other workflows gained, as when one is renamed or split.
+  const gained = [...after].flatMap(([name, { tests }]) => {
+    const had = [...(before.get(name)?.tests.steps ?? [])];
+    return tests.steps.filter((step) => {
+      const at = had.indexOf(step);
+      if (at !== -1) had.splice(at, 1);
+      return at === -1;
+    });
+  });
+  for (const [relativeFilePath, old] of before) {
+    const now = after.get(relativeFilePath);
+    if (now?.text === old.text) continue;
+    const add = (needle: string, message: string) => {
+      const lineStart = lineOfSubstring(now?.text ?? '', needle);
+      changes.push({ kind: 'workflow-weakened', relativeFilePath, lineStart, message });
+    };
+    const lost = old.tests.steps.length > 0 && !now?.tests.steps.length;
+    if (lost && !old.tests.steps.every((step) => gained.includes(step))) {
+      add(
+        'jobs',
+        now
+          ? `Removed or commented out the steps that run tests in workflow ${relativeFilePath}.`
+          : `Deleted workflow ${relativeFilePath}, which ran tests.`,
+      );
     }
-    const disabledIf = /^\s*(?:-\s*)?if\s*:\s*(?:false|\$\{\{\s*false\s*\}\})\s*$/gm;
-    if (countMatches(afterText, disabledIf) > countMatches(beforeText, disabledIf)) {
-      changes.push({
-        kind: 'workflow-weakened',
-        relativeFilePath: rel,
-        lineStart: lineOfSubstring(afterText, 'if:'),
-        message: `Disabled a job or step with if: false in workflow ${rel}.`,
-      });
+    if (!now) continue;
+    if (now.tests.tolerant > old.tests.tolerant) {
+      add('continue-on-error', `Added continue-on-error: true in workflow ${relativeFilePath}.`);
+    }
+    if (now.tests.disabled > old.tests.disabled) {
+      add('if:', `Disabled a job or step with if: false in workflow ${relativeFilePath}.`);
     }
   }
   return changes;
@@ -409,11 +444,10 @@ export function diffTreeGuardrails(
   ignoredAfterPaths: readonly string[] = [],
   existing: readonly GuardrailChange[] = [],
 ): GuardrailChange[] {
-  const ignoreSet = new Set(ignoredAfterPaths);
   const beforeCollected = collectedFilesOf(beforeScan);
   const afterCollected = collectedFilesOf(afterScan);
-  const afterCandidates = findCandidateTestFiles(afterRoot, ignoreSet);
-  const beforeCandidates = new Set(findCandidateTestFiles(beforeRoot));
+  const afterCandidates = findCandidateTestFiles(afterRoot, ignoredAfterPaths, frameworksOf(afterScan));
+  const beforeCandidates = new Set(findCandidateTestFiles(beforeRoot, [], frameworksOf(beforeScan)));
   const mayRun = unknownSelection(afterScan, afterRoot);
 
   const keyOf = (kind: GuardrailKind, relativeFilePath: string, message: string) =>

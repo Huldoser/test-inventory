@@ -59,7 +59,7 @@ npx playwright test tests/orders/limit-orders.spec.ts tests/orders/market-orders
 
 ## Checked against real runners and suites
 
-CI compares scan output against all 9 runners across supported versions ([runner comparisons](/guide/runners)) and scans 24 public repositories totaling 69,127 tests across 7,095 files on every pull request with zero parse errors ([real projects](/guide/real-projects)).
+CI compares scan output against all 9 runners across supported versions ([runner comparisons](/guide/runners)) and scans 24 public repositories totaling 69,127 tests across 7,095 files on every push to main with zero parse errors ([real projects](/guide/real-projects)).
 
 ## Choose your starting point
 

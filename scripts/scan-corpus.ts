@@ -4,7 +4,8 @@
 // counts, diagnostics, time and memory. The code is never copied into this repository. Fails when a project gets a
 // parse-error or internal-error diagnostic, which means the scanner could not read code that its runner accepts;
 // when it finds fewer files or tests than corpus.json records; or when a file that calls something shaped like a
-// test gets no test record and no error that explains why.
+// test gets no test record and no error that explains why. Runner discovery, which `--all` and `audit` start with, must
+// also work on the whole checkout.
 //
 // Vitest projects are also listed with Vitest's own static parser, which needs no install, and the list is compared
 // with a scan that applies the rules of the same Vitest version. A difference that no known cause in
@@ -16,7 +17,7 @@ import path from 'node:path';
 import type { Node } from 'oxc-parser';
 import { glob } from 'tinyglobby';
 import { childNodes } from '../src/ast.ts';
-import { scan, type Framework } from '../src/index.ts';
+import { discoverRunners, scan, type Framework } from '../src/index.ts';
 import { parseFile } from '../src/parse.ts';
 import { compareWithVitest, type Difference, type ListedModule } from './compare-vitest-list.ts';
 import { run } from './run.ts';
@@ -82,8 +83,8 @@ const work = mkdtempSync(path.join(tmpdir(), 'test-inventory-corpus-'));
 const lines = [
   '### Public projects',
   '',
-  '| Project | Files | Tests | Time | Diagnostics |',
-  '| --- | --- | --- | --- | --- |',
+  '| Project | Files | Tests | Time | Diagnostics | Runners found |',
+  '| --- | --- | --- | --- | --- | --- |',
 ];
 const problems: string[] = [];
 const compared = [
@@ -145,9 +146,15 @@ try {
         problems.push(`${project.name}: ${file} calls something shaped like a test, but no test was found in it.`);
       }
     }
+    let runners = 'none';
+    try {
+      runners = discoverRunners({ root: checkout, ignore: project.ignore }).join(', ') || 'none';
+    } catch (error) {
+      problems.push(`${project.name}: discoverRunners() failed: ${String(error)}`);
+    }
     const codes = [...byCode].map(([code, count]) => `${code} ${count}`).join(', ') || 'none';
     lines.push(
-      `| ${project.name} (${project.framework}, ${project.commit.slice(0, 8)}) | ${fileCount} | ${testCount} | ${seconds} s | ${codes} |`,
+      `| ${project.name} (${project.framework}, ${project.commit.slice(0, 8)}) | ${fileCount} | ${testCount} | ${seconds} s | ${codes} | ${runners} |`,
     );
     if (project.framework === 'vitest') {
       const { listed, differences } = await compareWithVitestList(project, checkout);

@@ -149,7 +149,8 @@ Bun paths that start with `./`.
 Vitest takes each file as part of a path and Playwright as a regular expression, so a file whose path contains another
 file's path runs too. Mocha adds the files named on its command line to the config's `spec`, so its command runs every
 spec the config lists; a `#` line above a command says so. A test whose projects the scan couldn't work out runs in
-every project of its config. Paths that a shell would split are quoted for a POSIX shell. `runCommands()` gives the
+every project of its config. When the config of Jasmine or Cypress is in a folder below the root, a `#` line names the
+folder to start the runner in. Paths that a shell would split are quoted for a POSIX shell. `runCommands()` gives the
 same commands from the [library](/guide/library#runcommands).
 
 ## JSON Lines
@@ -163,7 +164,8 @@ newline-delimited JSON, such as DuckDB, take one line at a time. Each line has a
 `--format sarif` writes a [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html) JSON log
 compatible with GitHub Code Scanning and IDE SARIF viewers. On a scan, it reports focused (`.only`) tests, vacuous
 assertions, unawaited async assertions, assertions that can't fail their test, fixed waits and sleeps, empty active tests, active tests without recognized
-assertions, uncollected test files (`file-not-run`), and scan errors. On `test-inventory diff`, `--format sarif` reports
+assertions, scanned files the runner doesn't collect (`file-not-run`), and scan errors. `test-inventory audit` reports the
+same findings and, as `uncollected-test-file`, the test files on disk that no runner collects. On `test-inventory diff`, `--format sarif` reports
 newly focused tests, newly skipped tests, removed tests, tests newly expected to fail, raised retries, weakened
 assertions, added or introduced unawaited async or ineffective assertions, added or increased fixed waits, and added vacuous, empty or assertionless tests. Combine with `--pretty` for
 indented output.
@@ -198,7 +200,9 @@ node -e "if (require('./inventory.json').summary.onlyCount > 0) process.exit(1)"
 `test-inventory audit` discovers every supported test runner under `--root`, checks candidate test files on disk against
 collected files, and prints a concise terminal scorecard (`--format text`, or `--format json` / `--format sarif`) covering
 uncollected test files, `.only` focus, unawaited async assertions, vacuous assertions, assertions that can't fail their
-test, empty or assertionless active tests, disabled tests without reasons, fixed sleeps and scanner errors. When a config
+test, empty or assertionless active tests, disabled tests without reasons, fixed sleeps and scanner errors. The time
+that hooks shared by several tests wait is counted once, apart from the waits of the tests. A `todo` test, or a comment
+above a skipped one, counts as a reason. Files `.gitignore` leaves out are not looked at. When a config
 can't be read without running it, the test files of its package are listed apart (`unknownFiles` in JSON): the scan can't
 tell whether they run, so they don't count as `uncollected`.
 
@@ -214,8 +218,14 @@ The hooks run `test-inventory hook <claude|cursor|gemini|git> [--root <dir>] [--
 - For an agent, it notes the working copy when a session starts. When the agent finishes an answer, it compares the
   working copy with that start, so a change the agent already committed counts too. Each finding goes back to the agent
   once: it can undo the change, or keep it and tell you why. The scan is skipped when nothing but docs or styles changed.
+- For an agent, it also reads each shell command before it runs, and refuses a `git commit` that skips the git hooks with
+  `--no-verify` or `-n`. The agent is told to commit without it and to ask you if the hooks must be skipped. It is a guard
+  against the easy way out, not a sandbox: a script or an alias that does the same isn't seen.
 - For git, it compares the staged files with the last commit and refuses the commit while there is a finding.
-  `git commit --no-verify` skips it.
+
+When the session's branch is switched, reset or rebased, the comparison starts over from the last commit, so the changes
+of another branch don't count as the agent's. Amending a commit doesn't start it over. A pull that fast-forwards isn't told
+apart from the agent's own commits.
 
 What a session started from is kept in `.git/test-inventory`, away from your index and objects, and removed after two
 weeks.
@@ -225,7 +235,7 @@ weeks.
 Without `--framework`, the scan takes the runner the project uses: the one whose package, `@playwright/test`, `vitest`,
 `jest`, `mocha`, `cypress`, `@wdio/cli`, or for Jasmine `jasmine` or `karma-jasmine`, a `package.json` in the root or a
 folder below it lists, or whose config file is there: `playwright.config.*`, `vitest.config.*`, `jest.config.*`,
-`.mocharc.*`, `spec/support/jasmine.*`, `cypress.config.*`, `wdio.conf.*`, or a `jest` or `mocha` key in `package.json`;
+`.mocharc.*`, `spec/support/jasmine.*`, `jasmine.json`, `cypress.config.*`, `wdio.conf.*`, or a `jest` or `mocha` key in `package.json`;
 for node:test, a `package.json` script that runs `node --test`, or a `node.config.json`; for Bun, a script that runs
 `bun test`, or a `bunfig.toml` with a `[test]` table.
 A `vite.config.*` alone doesn't count, as Vite apps without Vitest have one, and `node_modules` is left out. Only when
@@ -272,5 +282,7 @@ When nothing is found, `frameworkVersion` is `null`, the rules of the newest sup
 
 ## Large suites
 
-Files are read one at a time and their syntax trees are dropped before the next file, and the JSON is written one
-record at a time. Memory grows with the number of records, not with the size of the files.
+Test files are read one at a time, and the syntax tree of each is dropped before the next. A module they import, such as
+a page object, is read once and kept with its syntax tree until the scan ends, as many tests share it. The JSON is
+written one record at a time. Memory therefore grows with the number of records and with the size of the project's code
+that the tests import, not with the size of the test files.

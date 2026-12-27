@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { cpSync, existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { defineConfig, type DefaultTheme } from 'vitepress';
 import llmstxt from 'vitepress-plugin-llms';
@@ -194,7 +194,7 @@ The complete page index follows, including background, type reference and histor
       copyright: 'Copyright © 2026 <a href="https://github.com/Huldoser">Andrey Rychkov</a>',
     },
   },
-  // Both schemas are published at their $id URLs.
+  // The schemas are published at their $id URLs.
   buildEnd(site) {
     const index = readFileSync(path.join(site.outDir, 'llms.txt'), 'utf8');
     for (const [, href] of index.matchAll(/\]\((https?:\/\/[^)]+)\)/g)) {
@@ -206,9 +206,6 @@ The complete page index follows, including background, type reference and histor
       }
     }
     const target = path.join(site.outDir, 'schema');
-    mkdirSync(target, { recursive: true });
-    for (const file of ['v1.json', 'diff-v1.json']) {
-      copyFileSync(path.resolve(site.root, '../schema', file), path.join(target, file));
-    }
+    cpSync(path.resolve(site.root, '../schema'), target, { recursive: true });
   },
 });

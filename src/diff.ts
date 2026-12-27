@@ -137,16 +137,17 @@ function changed(before: TestRecord, after: TestRecord, hashesComparable: boolea
 }
 
 /**
- * Versions at or above `0.20.0` with a standard `x.y.z` release tag share the same canonical AST/dependency hash format
- * and list `specificAssertions`, until a future epoch is added here, so patch/minor upgrades keep rename and assertion
- * diffing active. Versions 0.18 and 0.19 share theirs, without `specificAssertions`.
+ * Versions at or above `0.21.0` with a standard `x.y.z` release tag share the same canonical AST/dependency hash format,
+ * until a future epoch is added here, so patch/minor upgrades keep rename and assertion diffing active. In 0.20 a
+ * describe's title was part of `dependencyHash`. Versions 0.18 and 0.19 share theirs, without `specificAssertions`.
  */
 function hashGeneration(version: string): string {
   const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
   if (!match) return `exact:${version}`;
   const [, majorText, minorText] = match;
   const parsed = majorMinor(`${majorText}.${minorText}`);
-  if (parsed && (parsed[0] > 0 || parsed[1] >= 20)) return 'epoch:0.20';
+  if (parsed && (parsed[0] > 0 || parsed[1] >= 21)) return 'epoch:0.21';
+  if (parsed?.[1] === 20) return 'epoch:0.20';
   if (parsed && parsed[1] >= 18) return 'epoch:0.18';
   return `exact:${version}`;
 }

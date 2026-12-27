@@ -15,6 +15,7 @@ import {
   type Unknown,
   unknownText,
 } from './config.ts';
+import { declares } from './framework-version.ts';
 import { MISSING_TESTS, UNKNOWN_FILES } from './guardrails.ts';
 import { workflowCommands } from './workflow-configs.ts';
 import { atLeast } from './frameworks/common.ts';
@@ -147,7 +148,7 @@ export interface Placement {
   tags: string[] | null;
 }
 
-/** The files `bun test` runs, and what its config sets for them; see `bunFilesOf`. */
+/** The files `bun test` runs, and what its config sets for them; see `readBunFiles`. */
 interface BunFiles {
   /** Why Bun refuses the config and runs no test; null when it takes it. */
   refused: string | null;
@@ -329,7 +330,7 @@ export class ConfigRuns {
   private nodeRuns: ((file: string) => boolean) | null = null;
   /** What the `node --test` scripts of a folder's package.json run, by the folder; null for none. */
   private readonly nodeFolders = new Map<string, ((relative: string) => boolean) | null>();
-  private bunFiles: BunFiles | null = null;
+  private readonly bunFiles = new Map<ConfigFile | null, BunFiles>();
   /** The Vitest configs whose projects are being found, with their names, to stop at one whose projects name itself. */
   private readonly expanding = new Map<ConfigFile, string>();
   /** The routes the scripts of a folder's package.json give the runner, by the folder. */
@@ -400,9 +401,9 @@ export class ConfigRuns {
 
   private placeByConfigs(file: string): Omit<Placement, 'tags'> {
     if (this.framework === 'mocha') return this.placeMocha(file);
-    if (this.framework === 'jasmine') return this.placeJasmine(file);
-    if (this.framework === 'cypress') return this.placeCypress(file);
-    if (this.framework === 'webdriverio') return this.placeWebdriverIO(file);
+    if (this.framework === 'jasmine' || this.framework === 'cypress' || this.framework === 'webdriverio') {
+      return this.placeInOwnFolder(file);
+    }
     if (this.framework === 'node') return this.placeNode(file);
     if (this.framework === 'bun') return this.placeBun(file);
     // Jest started at the root reads an explicit root config (and any `projects` it names). When the root has only an
@@ -868,6 +869,7 @@ export class ConfigRuns {
       if (route.mocha) projects = [this.mochaProject(config, mochaSettings(config.settings, route.mocha), route.root)];
       else if (this.framework === 'vitest') projects = this.vitestProjects(config, null, route.root);
       else if (this.framework === 'cypress') projects = this.cypressProjects(config, route.root);
+      else if (this.framework === 'webdriverio') projects = [this.webdriverioProject(config, route.root)];
       else projects = this.projectsOf(config);
       this.routeProjects.set(key, projects);
     }
@@ -1020,28 +1022,59 @@ export class ConfigRuns {
   }
 
   /**
-   * Jasmine runs one set of files, from its config. Without one it runs none, unless it is given files: Karma and
-   * Angular projects give it theirs from their own configs, which the scan doesn't read, so their globs decide.
+   * The configs a file may run with under a runner that reads only the config of the folder it starts in: the root's or,
+   * without one, those of the folders below, which are projects of their own. One that a package.json script starts the
+   * runner with is left to `placeByScripts`, which knows the folder the script starts in.
    */
-  private placeJasmine(file: string): Omit<Placement, 'tags'> {
-    const config = this.configs.jasmineConfig();
-    if (!config) return { config: null, settings: null, runs: this.findsFiles ? false : 'test', projects: null };
-    const [project] = this.projectsOf(config);
-    if (project.unknown) {
-      this.configs.reportUnknown(project.unknown.setting, project.unknown.key, this.findsFiles ? NOT_FOUND : ASSUMED);
-      return { config, settings: project.settings, runs: null, projects: null };
+  private ownConfigs(file: string): ConfigFile[] {
+    const { root } = this.configs;
+    const rootConfig = this.configs.inFolder(root);
+    if (rootConfig) return [rootConfig];
+    if (!isInside(root, file)) return [];
+    const scripted = new Set<ConfigFile>();
+    if (this.findsFiles && SCRIPT_RUNNERS.has(this.framework)) {
+      for (const route of this.scriptRoutesAbove(file))
+        if ('config' in route && route.config) scripted.add(route.config);
     }
-    const runs = project.runs(file);
-    return { config, settings: project.settings, runs, projects: runs ? [project.about] : [] };
+    return this.configs.around(file).filter((config) => !scripted.has(config));
   }
 
   /**
-   * The files Jasmine runs: those under `spec_dir`, from the root, that a `spec_files` glob matches, less those a glob
+   * Jasmine, Cypress and WebdriverIO run the files of the config in the folder they start in: the root, or a folder
+   * below it with a config of its own. The outermost config that runs a file wins; for a file the patterns give, the
+   * nearest. Without a config they run nothing, unless they are given files, as Karma and Angular give Jasmine theirs.
+   */
+  private placeInOwnFolder(file: string): Omit<Placement, 'tags'> {
+    const around = this.ownConfigs(file);
+    const nearest = around.at(-1);
+    if (!nearest) return { config: null, settings: null, runs: this.findsFiles ? false : 'test', projects: null };
+    let unknown: Project | undefined;
+    for (const config of this.findsFiles ? around : [...around].reverse()) {
+      const projects = this.projectsOf(config);
+      const running = projects.filter((project) => project.runs?.(file));
+      if (running.length > 0) {
+        const { settings } = running[0];
+        return { config, settings, runs: 'test', projects: running.map((project) => project.about) };
+      }
+      unknown ??= projects.find((project) => project.unknown);
+    }
+    if (unknown?.unknown) {
+      this.configs.reportUnknown(unknown.unknown.setting, unknown.unknown.key, this.findsFiles ? NOT_FOUND : ASSUMED);
+      return { config: unknown.config, settings: unknown.settings, runs: null, projects: null };
+    }
+    return { config: nearest, settings: nearest.settings, runs: false, projects: [] };
+  }
+
+  /**
+   * The files Jasmine runs: those under `spec_dir`, from the folder it starts in, that a `spec_files` glob matches, less those a glob
    * starting with `!` matches, dot files included. With globs, every file they match, as files given to Jasmine replace
    * `spec_files`.
    */
   private jasmineProject(config: ConfigFile): Project {
-    const folder = this.configs.root;
+    const folder = path.resolve(
+      this.configs.root,
+      this.configs.relative(config.file).replace(/(^|\/)(?:spec\/support\/)?[^/]+$/, '$1'),
+    );
     const settings = config.settings;
     const dirSetting = settingAt(settings, ['spec_dir']);
     if (dirSetting?.kind === 'unknown') return this.unknownProject(config, dirSetting, 'spec_dir');
@@ -1084,33 +1117,11 @@ export class ConfigRuns {
   }
 
   /**
-   * Cypress runs a file in its e2e project, or in its component project when the config sets up component testing.
-   * Without a config it runs nothing, unless it is given files.
-   */
-  private placeCypress(file: string): Omit<Placement, 'tags'> {
-    const config = this.configs.rootConfig();
-    if (!config) return { config: null, settings: null, runs: this.findsFiles ? false : 'test', projects: null };
-    const projects = this.projectsOf(config);
-    const unknown = projects.find((project) => project.unknown);
-    if (unknown?.unknown) {
-      this.configs.reportUnknown(unknown.unknown.setting, unknown.unknown.key, this.findsFiles ? NOT_FOUND : ASSUMED);
-      return { config, settings: unknown.settings, runs: null, projects: null };
-    }
-    // Cypress runs a file given to it only when its testing type's `specPattern` takes the file too.
-    const running = projects.filter((project) => project.runs?.(file));
-    return {
-      config,
-      settings: config.settings,
-      runs: running.length > 0 ? 'test' : false,
-      projects: running.map((project) => project.about),
-    };
-  }
-
-  /**
    * Cypress's testing types as projects: `e2e`, and `component` when the config has it. Each runs the files under the
    * config's folder that its `specPattern` matches, dot files left out, without those its `excludeSpecPattern` matches,
    * dot files included, and those in `node_modules` unless a `specPattern` names it; component testing also leaves out
-   * the files e2e's `specPattern` matches. `cypress run` matches each pattern against the whole path, as globby does.
+   * the files e2e's `specPattern` matches. `cypress run` matches each pattern against the whole path, as globby does,
+   * and runs a file given to it only when the testing type's `specPattern` takes the file too.
    */
   private cypressProjects(config: ConfigFile, folder = path.dirname(config.file)): Project[] {
     const types: ['e2e' | 'component', string[], string[]][] = [
@@ -1187,28 +1198,50 @@ export class ConfigRuns {
     return projects;
   }
 
-  /** `bun test` runs the files of `bunFilesOf`, with the settings of the `bunfig.toml` in the root, when there is one. */
+  /**
+   * `bun test` runs the files of `bunFilesOf`, with the settings of the `bunfig.toml` in the folder it starts in: the
+   * root or, when neither its `bunfig.toml` nor its scripts have to do with tests, a folder below it whose `bunfig.toml`
+   * has a `[test]` table, which then is a project of its own.
+   */
   private placeBun(file: string): Omit<Placement, 'tags'> {
-    const config = this.configs.rootConfig();
-    if (!this.bunFiles) {
-      this.bunFiles = this.bunFilesOf(config);
-      if (this.bunFiles.refused) this.configs.reportConfig(config as ConfigFile, this.bunFiles.refused);
+    const { root } = this.configs;
+    const rootConfig = this.configs.inFolder(root);
+    // One without the table is there for Bun's installs.
+    const isForTests = (config: ConfigFile | null) => config !== null && settingAt(config.settings, ['test']) !== null;
+    const below =
+      isForTests(rootConfig) || !isInside(root, file) || declares(path.join(root, 'package.json'), 'bun')
+        ? []
+        : this.configs.around(file).filter((config) => config !== rootConfig && isForTests(config));
+    const configs = below.length > 0 ? below : [rootConfig];
+    for (const config of this.findsFiles ? configs : [...configs].reverse()) {
+      const found = this.bunFilesOf(config);
+      if (found.refused !== null || (this.findsFiles && !found.runs(file))) continue;
+      const projects = config && [found.isConcurrent(file) ? found.concurrent : found.about];
+      return { config, settings: config?.settings ?? null, runs: 'test', projects };
     }
-    const found = this.bunFiles;
-    const runs = found.refused === null && (!this.findsFiles || found.runs(file)) ? 'test' : false;
-    if (!config) return { config: null, settings: null, runs, projects: null };
-    const projects = runs ? [found.isConcurrent(file) ? found.concurrent : found.about] : [];
-    return { config, settings: config.settings, runs, projects };
+    const nearest = configs.at(-1) as ConfigFile | null;
+    return { config: nearest, settings: nearest?.settings ?? null, runs: false, projects: nearest && [] };
+  }
+
+  /** What `bunFilesOf` reads from a config, once, reporting a config Bun refuses. */
+  private bunFilesOf(config: ConfigFile | null): BunFiles {
+    let found = this.bunFiles.get(config);
+    if (!found) {
+      found = this.readBunFiles(config);
+      this.bunFiles.set(config, found);
+      if (config && found.refused !== null) this.configs.reportConfig(config, found.refused);
+    }
+    return found;
   }
 
   /**
-   * The files `bun test` runs: those under `[test] root`, the root by default, whose name without its extension ends
+   * The files `bun test` runs: those under `[test] root`, the folder it starts in by default, whose name without its extension ends
    * with `.test`, `_test`, `.spec` or `_spec`, with a JavaScript or TypeScript extension, outside dot folders and
    * `node_modules`, and from Bun 1.3.11 outside the folders and files a `pathIgnorePatterns` glob matches. `[test] retry`
    * applies to every test, and the tests of the files a `concurrentTestGlob` glob matches run at once.
    */
-  private bunFilesOf(config: ConfigFile | null): BunFiles {
-    const folder = this.configs.root;
+  private readBunFiles(config: ConfigFile | null): BunFiles {
+    const folder = config ? path.dirname(config.file) : this.configs.root;
     const settings = config?.settings ?? emptySettings();
     // Bun reads a string or a list of them, and ignores a `root` of another type.
     const read = (key: string): string[] | null => {
@@ -1328,19 +1361,6 @@ export class ConfigRuns {
     return picomatch(globs.map((glob) => path.posix.normalize(posix(glob))));
   }
 
-  /** WebdriverIO runs the files of the config in the root; without one, it runs nothing, unless it is given files. */
-  private placeWebdriverIO(file: string): Omit<Placement, 'tags'> {
-    const config = this.configs.rootConfig();
-    if (!config) return { config: null, settings: null, runs: this.findsFiles ? false : 'test', projects: null };
-    const [project] = this.projectsOf(config);
-    if (project.unknown) {
-      this.configs.reportUnknown(project.unknown.setting, project.unknown.key, this.findsFiles ? NOT_FOUND : ASSUMED);
-      return { config, settings: project.settings, runs: null, projects: null };
-    }
-    const runs = project.runs(file);
-    return { config, settings: project.settings, runs, projects: runs ? [project.about] : [] };
-  }
-
   /**
    * The files `wdio` runs: those under `rootDir`, the config's folder by default, or before WebdriverIO 8 the folder it
    * starts in, that a `specs` glob matches, also in the nested lists that group files into one worker, less those
@@ -1353,7 +1373,7 @@ export class ConfigRuns {
    * Some rules changed in a patch release, and the version holds no patch, so a whole minor version follows its newest
    * release: 8.14.0 to 8.14.4 match names in the folder only, and 8.29.0 and 8.29.1 read every entry as a glob.
    */
-  private webdriverioProject(config: ConfigFile): Project {
+  private webdriverioProject(config: ConfigFile, start = path.dirname(config.file)): Project {
     const { settings } = config;
     const since = (major: number, minor: number) => atLeast(this.version, major, minor);
     const writtenRoot = since(8, 0) ? settingAt(settings, ['rootDir']) : null;
@@ -1368,10 +1388,10 @@ export class ConfigRuns {
     // `rootDir` and globs from the folder it starts in.
     const folder =
       writtenRoot?.kind === 'value' && typeof writtenRoot.value === 'string'
-        ? path.resolve(this.configs.root, writtenRoot.value)
+        ? path.resolve(start, writtenRoot.value)
         : since(8, 0)
           ? path.dirname(config.file)
-          : this.configs.root;
+          : start;
     const globs = (owner: Setting, keys: string[]): string[] | Unknown | null => {
       const setting = keys.map((key) => settingAt(owner, [key])).find((item) => item !== null && !isUnset(item));
       if (!setting) return null;
