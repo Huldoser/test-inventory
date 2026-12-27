@@ -13,12 +13,14 @@ import path from 'node:path';
 import {
   changelogEntry,
   compareUrl,
+  corpusProblem,
   nextVersion,
   pullRequestBody,
   releaseBranch,
   releaseTitle,
   repositorySlug,
   type ReleasePlan,
+  type WorkflowJob,
 } from './release-plan.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -70,8 +72,18 @@ function pendingVersion(name: string, folder: string): string | null {
   return nextVersion(JSON.parse(readFileSync(file, 'utf8')) as ReleasePlan, name);
 }
 
+/** The jobs of the latest CI runs on main, newest first, each run asked for when it is needed. */
+function* jobsOnMain(slug: string): Generator<WorkflowJob[]> {
+  const runs = `repos/${slug}/actions/workflows/ci.yml/runs?branch=main&per_page=10`;
+  const ids = JSON.parse(capture('gh', ['api', runs, '--jq', '[.workflow_runs[].id]'])) as number[];
+  for (const id of ids) {
+    const jobs = `repos/${slug}/actions/runs/${id}/jobs?per_page=100`;
+    yield JSON.parse(capture('gh', ['api', jobs, '--jq', '.jobs'])) as WorkflowJob[];
+  }
+}
+
 /** The checks a release must pass before anything changes, as messages for the ones that fail. */
-function check(name: string, folder: string): { problems: string[]; version: string | null } {
+function check(name: string, slug: string, folder: string): { problems: string[]; version: string | null } {
   const problems: string[] = [];
   if (capture('git', ['status', '--porcelain']) !== '') {
     problems.push('The working tree has changes. Commit or stash them first.');
@@ -100,6 +112,15 @@ function check(name: string, folder: string): { problems: string[]; version: str
     problems.push(
       'changeset version needs a GitHub token to link each change to its pull request. Set GITHUB_TOKEN, or install gh and run `gh auth login`.',
     );
+  }
+  if (installed('gh')) {
+    console.log('$ gh api   # to check the latest scan of the public projects on main');
+    try {
+      const problem = corpusProblem(jobsOnMain(slug));
+      if (problem !== null) problems.push(problem);
+    } catch {
+      problems.push('GitHub did not say how the latest scan of the public projects on main ended. Try again.');
+    }
   }
   return { problems, version };
 }
@@ -131,7 +152,7 @@ function main(): number {
   const folder = mkdtempSync(path.join(tmpdir(), 'test-inventory-release-'));
   try {
     if (dryRun) console.log('Dry run: each step is checked and printed, and nothing changes.\n');
-    const { problems, version } = check(manifest.name, folder);
+    const { problems, version } = check(manifest.name, slug, folder);
     if (problems.length > 0) {
       console.error(`\n${problems.map((problem) => `- ${problem}`).join('\n')}\n`);
       if (!dryRun) return 1;

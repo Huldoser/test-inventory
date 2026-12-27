@@ -114,8 +114,9 @@ release pull request is merged.
 
 1. Read each pending changeset in `.changeset/` and check that the docs describe it, on every page it touches, as
    the Docs section above says. Fix what's missing in a pull request first.
-2. On an up-to-date `main` with no local changes, run `npm run release`. It checks that `main` matches GitHub and that
-   changesets are waiting, makes a `release-x.y.z` branch, runs `changeset version`, updates the lockfile, commits
+2. On an up-to-date `main` with no local changes, run `npm run release`. It checks that `main` matches GitHub, that
+   changesets are waiting and, when gh is installed, that the latest `Scan public projects` job on `main` passed, as that
+   job blocks no merge. It then makes a `release-x.y.z` branch, runs `changeset version`, updates the lockfile, commits
    "Release x.y.z", pushes the branch and opens the pull request, with gh when it is installed and otherwise through a
    link it prints. `changeset version` reads a GitHub token to link each change to its pull request: `GITHUB_TOKEN`
    when it is set, otherwise the one gh is logged in with. `npm run release -- --dry-run` shows the steps first.

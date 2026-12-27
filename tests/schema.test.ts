@@ -2,13 +2,14 @@ import { readFileSync } from 'node:fs';
 import { Ajv, type SchemaObject } from 'ajv';
 import { describe, expect, it } from 'vitest';
 import {
+  auditSchemaPath,
   diffSchemaPath,
   generateSchema,
   schemaPath,
   workspaceDiffSchemaPath,
   workspaceSchemaPath,
 } from '../scripts/schema.ts';
-import { diffInventories, diffWorkspace, scanWorkspace } from '../src/index.ts';
+import { auditWorkspace, diffInventories, diffWorkspace, scanWorkspace } from '../src/index.ts';
 import { PLAYWRIGHT_IMPORT, scanPlaywright, schema, strictSchema } from './helpers.ts';
 import { PLAYWRIGHT_PACKAGE, project } from './project.ts';
 
@@ -52,6 +53,41 @@ describe('schema/workspace-v1.json', () => {
     const validateWorkspaceDiff = new Ajv({ allErrors: true }).compile(JSON.parse(writtenDiff));
     expect(validateWorkspaceDiff(diffWorkspace(workspace, workspace))).toBe(true);
     expect(validateWorkspaceDiff({ schemaVersion: 1, diffs: [] })).toBe(false);
+  }, 20_000);
+});
+
+describe('schema/audit-v1.json', () => {
+  it('is generated from AuditReport, is exported, and validates an audit with every kind of finding', async () => {
+    const written = readFileSync(auditSchemaPath, 'utf8');
+    expect(written).toBe(generateSchema('audit'));
+    const manifest = readFileSync(new URL('../package.json', import.meta.url), 'utf8');
+    expect(JSON.parse(manifest)).toHaveProperty(['exports', './schema/audit-v1.json'], './schema/audit-v1.json');
+    const validateAudit = new Ajv({ allErrors: true }).compile(JSON.parse(written));
+    const root = project({
+      'package.json': PLAYWRIGHT_PACKAGE,
+      'playwright.config.ts': "export default { testDir: 'e2e' };\n",
+      'e2e/broken.spec.ts': 'const = ;\n',
+      'e2e/orders.spec.ts': `import { expect, test } from '@playwright/test';
+test.only('cancels an open limit order', async ({ page }) => {
+  await page.waitForTimeout(500);
+  expect(true).toBe(true);
+  expect(page).toHaveTitle('Orders');
+  try { expect(1).toBe(2); } catch {}
+});
+test('fills an order', () => {});
+test('routes an order', () => { const venue = 'NYSE'; });
+
+test.skip('rejects an order', () => {});
+`,
+      'legacy/fees.spec.ts': `${PLAYWRIGHT_IMPORT}\ntest('charges a fee', async () => {});\n`,
+    });
+    const report = await auditWorkspace({ root });
+    expect(validateAudit(report)).toBe(true);
+    const { unknownFiles, fixedWaits, ...lists } = report.findings;
+    expect(unknownFiles).toEqual([]);
+    expect(fixedWaits.tests).toHaveLength(1);
+    for (const [name, items] of Object.entries(lists)) expect(items, name).not.toEqual([]);
+    expect(validateAudit({ schemaVersion: 1, findings: {} })).toBe(false);
   }, 20_000);
 });
 

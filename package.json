@@ -44,6 +44,7 @@
     "./schema/diff-v1.json": "./schema/diff-v1.json",
     "./schema/workspace-v1.json": "./schema/workspace-v1.json",
     "./schema/workspace-diff-v1.json": "./schema/workspace-diff-v1.json",
+    "./schema/audit-v1.json": "./schema/audit-v1.json",
     "./package.json": "./package.json"
   },
   "main": "./dist/index.js",

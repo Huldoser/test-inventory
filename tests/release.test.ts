@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 import {
   changelogEntry,
   compareUrl,
+  CORPUS_JOB,
+  corpusProblem,
   nextVersion,
   pullRequestBody,
   releaseBranch,
@@ -104,5 +106,37 @@ describe('release plan', () => {
     expect(url.searchParams.get('quick_pull')).toBe('1');
     expect(url.searchParams.get('title')).toBe('Release 0.1.1');
     expect(url.searchParams.get('body')).toBe(body);
+  });
+});
+
+describe('corpusProblem', () => {
+  const run = (conclusion: string | null, status = 'completed') => [
+    { name: 'ci', status: 'completed', conclusion: 'success', html_url: 'https://github.com/jobs/1' },
+    { name: CORPUS_JOB, status, conclusion, html_url: 'https://github.com/jobs/2' },
+  ];
+
+  it('is null when the latest scan that ended passed, and reads no older run', () => {
+    function* runs() {
+      yield run(null, 'in_progress');
+      yield run('cancelled');
+      yield run('skipped');
+      yield [];
+      yield run('success');
+      throw new Error('asked for a run it does not need');
+    }
+    expect(corpusProblem(runs())).toBeNull();
+  });
+
+  it('refuses a release after a failed scan, although its run is green, and one without a scan', () => {
+    expect(corpusProblem([run(null, 'queued'), run('failure'), run('success')])).toBe(
+      'The latest "Scan public projects" job on main ended with failure: https://github.com/jobs/2. Fix what it found first.',
+    );
+    expect(corpusProblem([run('timed_out')])).toContain('ended with timed_out');
+    expect(corpusProblem([run('cancelled')])).toContain('No recent run on main');
+  });
+
+  it('looks for a job that the CI workflow has', () => {
+    const workflow = readFileSync(path.resolve(import.meta.dirname, '../.github/workflows/ci.yml'), 'utf8');
+    expect(workflow).toContain(`    name: ${CORPUS_JOB}\n`);
   });
 });
