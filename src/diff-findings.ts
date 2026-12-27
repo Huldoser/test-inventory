@@ -79,8 +79,15 @@ function byFile(changes: readonly TestChange[]): Map<string, FileChanges> {
 
 /** Dependencies that say nothing about what a test is for: configs, and what only tests use. */
 const NOT_TESTED =
-  /(?:^|\/)(?:package\.json|tsconfig[^/]*\.json|bunfig\.toml|jasmine\.[^/]+|\.mocharc\.[^/]+|[^/]+\.(?:config|conf)\.[^/]+)$|(?:^|\/)(?:__\w+__|tests?|specs?|e2e|cypress|fixtures)\//i;
+  /(?:^|\/)(?:package\.json|tsconfig[^/]*\.json|bunfig\.toml|jasmine\.[^/]+|\.mocharc\.[^/]+)$|(?:^|\/)(?:__\w+__|tests?|specs?|e2e|cypress|fixtures)\//i;
+const CONFIG_WORD = /^conf(?:ig)?$/i;
 const BARREL = /(?:^|\/)(?:index|mod)\.[cm]?[jt]sx?$/i;
+
+/** Whether a file is a config or only tests use it. The name is split, as a pattern for `*.config.*` can run slowly. */
+function isNotTested(file: string): boolean {
+  const parts = file.slice(file.lastIndexOf('/') + 1).split('.');
+  return NOT_TESTED.test(file) || parts.slice(1, -1).some((part) => CONFIG_WORD.test(part));
+}
 
 /** What a file's name says it is about: `fees` for `fees.test.ts`, `fees.ts` and `fees/index.ts`. */
 function subjectOf(file: string): string {
@@ -96,7 +103,7 @@ function subjectOf(file: string): string {
  * isn't enough: it must be the one the test file is named after, or else all of its code, barrels aside.
  */
 function isTestedCodeDeleted(test: TestRecord, deleted: ReadonlySet<string>): boolean {
-  const code = test.dependencies.filter((file) => file !== test.relativeFilePath && !NOT_TESTED.test(file));
+  const code = test.dependencies.filter((file) => file !== test.relativeFilePath && !isNotTested(file));
   const named = code.filter((file) => subjectOf(file) === subjectOf(test.relativeFilePath));
   const modules = code.filter((file) => !BARREL.test(file));
   const tested = [named, modules, code].find((files) => files.length > 0);
