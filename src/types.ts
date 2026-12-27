@@ -690,3 +690,49 @@ export interface WorkspaceDiff {
   guardrails: GuardrailChange[];
   warnings: string[];
 }
+
+/** Test-level finding inside an `AuditReport`. */
+export interface AuditTestFinding {
+  framework: Framework;
+  id: Hash;
+  relativeFilePath: string;
+  lineStart: Position;
+  fullName: string;
+  detail: string | null;
+}
+
+/** Uncollected candidate test file on disk discovered during an audit. */
+export interface AuditUncollectedFile {
+  relativeFilePath: string;
+}
+
+/** Summary of fixed-wait / hardcoded sleep calls across a workspace audit. */
+export interface AuditFixedWaits {
+  testCount: Count;
+  totalPerTestMs: number;
+  totalSharedHookMs: number;
+  tests: AuditTestFinding[];
+}
+
+/** Output of `auditWorkspace()`: zero-execution health scorecard across all detected runners and candidate test files. */
+export interface AuditReport {
+  schemaVersion: 1;
+  tool: Tool;
+  frameworks: Framework[];
+  summary: Summary;
+  findings: {
+    uncollectedFiles: AuditUncollectedFile[];
+    /** Test files the scan can't tell about, as their package has a config whose test files it could not work out. */
+    unknownFiles: AuditUncollectedFile[];
+    focusedTests: AuditTestFinding[];
+    unawaitedAssertions: AuditTestFinding[];
+    vacuousAssertions: AuditTestFinding[];
+    ineffectiveAssertions: AuditTestFinding[];
+    emptyTests: AuditTestFinding[];
+    assertionlessTests: AuditTestFinding[];
+    skippedWithoutReason: AuditTestFinding[];
+    skippedTests: AuditTestFinding[];
+    fixedWaits: AuditFixedWaits;
+    scanErrors: Diagnostic[];
+  };
+}

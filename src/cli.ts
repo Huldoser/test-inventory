@@ -1,4 +1,4 @@
-import { createWriteStream, existsSync, openSync, renameSync, rmSync } from 'node:fs';
+import { createWriteStream, openSync, renameSync, rmSync } from 'node:fs';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -14,7 +14,7 @@ import {
 import { readFailure } from './files.ts';
 import { runHook } from './hook.ts';
 import { DEFAULT_HOOK_FAIL_ON, initHooks, type HookTarget } from './hooks.ts';
-import { runCommands, type PackageManager } from './run-commands.ts';
+import { resolvePackageManager, runCommands, type PackageManager } from './run-commands.ts';
 import { checkFields, filterInventory, matcher, pickTestFields, type InventoryFilter } from './filter.ts';
 import {
   writeInventory,
@@ -165,25 +165,6 @@ async function text(stream: InputStream): Promise<string> {
   const chunks: Buffer[] = [];
   for await (const chunk of stream) chunks.push(Buffer.from(chunk as Buffer));
   return Buffer.concat(chunks).toString('utf8');
-}
-
-function detectPackageManager(root: string): PackageManager {
-  for (let current = root; ; current = path.dirname(current)) {
-    if (existsSync(path.join(current, 'pnpm-lock.yaml'))) return 'pnpm';
-    if (existsSync(path.join(current, 'yarn.lock'))) return 'yarn';
-    if (existsSync(path.join(current, 'bun.lock')) || existsSync(path.join(current, 'bun.lockb'))) return 'bun';
-    if (existsSync(path.join(current, 'package-lock.json'))) return 'npm';
-    if (path.dirname(current) === current) return 'npm';
-  }
-}
-
-function resolvePackageManagerFlag(flag: string | undefined, root: string): PackageManager {
-  if (flag === undefined || flag === 'npm') return 'npm';
-  if (flag === 'auto') return detectPackageManager(root);
-  if (flag === 'pnpm' || flag === 'yarn' || flag === 'bun') return flag;
-  throw new OptionsError(
-    `options.packageManager must be "npm", "pnpm", "yarn", "bun" or "auto"; got ${JSON.stringify(flag)}.`,
-  );
 }
 
 const FINISHED = 0;
@@ -351,7 +332,7 @@ Compares complete JSON inventories (single-runner or --all workspace scans), or 
         format === 'markdown'
           ? formatDiffMarkdown(result)
           : format === 'sarif'
-            ? `${JSON.stringify(formatDiffSarif(result), null, values.pretty ? 2 : undefined)}\n`
+            ? `${JSON.stringify(formatDiffSarif(result, { deletedFiles }), null, values.pretty ? 2 : undefined)}\n`
             : `${JSON.stringify(result, null, values.pretty ? 2 : undefined)}\n`,
       ),
     );
@@ -427,7 +408,7 @@ Audits all detected test runners (or specified --framework runners) and uncollec
       testPackages: values['test-package'],
       assertionHelpers: values['assertion-helper'],
     });
-    report = buildAuditReport(workspace, patterns.length === 0 ? root : undefined);
+    report = buildAuditReport(workspace, patterns.length === 0 ? root : undefined, values.ignore);
     if (failOnRules !== undefined) triggered = evaluateAuditFailOn(report, failOnRules);
   } catch (error) {
     if (error instanceof OptionsError) {
@@ -445,7 +426,7 @@ Audits all detected test runners (or specified --framework runners) and uncollec
         format === 'text'
           ? formatAuditText(report)
           : format === 'sarif'
-            ? `${JSON.stringify(formatSarif(workspace), null, values.pretty ? 2 : undefined)}\n`
+            ? `${JSON.stringify(formatSarif(report), null, values.pretty ? 2 : undefined)}\n`
             : `${JSON.stringify(report, null, values.pretty ? 2 : undefined)}\n`,
       ),
     );
@@ -490,7 +471,7 @@ function runInitHooks(argv: string[], io: Io): number {
     io.stdout.write(
       `Usage: test-inventory init-hooks [--target claude|cursor|gemini|git|all] [--root <dir>] [--fail-on <rules>] [--dry-run]
 
-Installs hooks that run test-inventory hook when an AI agent (Claude Code, Cursor, Gemini CLI) finishes an answer, and before a git commit. Hooks from an earlier version are replaced; others are kept.
+Installs hooks that run test-inventory hook when an AI agent (Claude Code, Cursor, Gemini CLI) finishes an answer or is about to run a git command, and before a git commit. Hooks from an earlier version are replaced; others are kept.
 `,
     );
     return FINISHED;
@@ -534,6 +515,19 @@ const PROJECT_FOLDERS: Record<HookTarget, string[]> = {
   git: [],
 };
 
+/** The project's folder as an agent's hook input gives it, for one that sets no variable. */
+function projectOfInput(input: string): string | undefined {
+  try {
+    const { workspace_roots: roots, cwd } = JSON.parse(input) as Record<string, unknown>;
+    // The agent may have gone into a folder below the project.
+    return [Array.isArray(roots) ? (roots[0] as unknown) : undefined, cwd].find(
+      (folder): folder is string => typeof folder === 'string' && folder !== '',
+    );
+  } catch {
+    return undefined;
+  }
+}
+
 async function runHookCommand(argv: string[], io: Io): Promise<number> {
   const target = argv[0] as HookTarget;
   // An agent takes exit code 2 as an order to go on working, which a mistake in the command must not give.
@@ -562,7 +556,7 @@ async function runHookCommand(argv: string[], io: Io): Promise<number> {
     io.stdout.write(
       `Usage: test-inventory hook <claude|cursor|gemini|git> [--root <dir>] [--fail-on <rules>]
 
-Run by the hooks that init-hooks installs. For an agent, compares the working copy with the start of its session and sends each new finding back once, in the form that agent reads. For git, compares the staged files with the last commit, and exits with 1 to refuse the commit.
+Run by the hooks that init-hooks installs. For an agent, compares the working copy with the start of its session and sends each new finding back once, in the form that agent reads; before a shell command runs, refuses a git commit that skips the hooks with --no-verify. For git, compares the staged files with the last commit, and exits with 1 to refuse the commit.
 `,
     );
     return FINISHED;
@@ -570,9 +564,10 @@ Run by the hooks that init-hooks installs. For an agent, compares the working co
   if (positionals.length !== 1 || !HOOK_TARGETS.includes(positionals[0])) {
     return fail(`pass what runs the hook: ${HOOK_TARGETS.join(', ')}.`);
   }
-  const project = PROJECT_FOLDERS[target].map((name) => io.env?.[name]).find((folder) => folder);
   try {
     const input = target === 'git' || !io.stdin || io.stdin.isTTY ? '' : await text(io.stdin);
+    const project =
+      PROJECT_FOLDERS[target].map((name) => io.env?.[name]).find((folder) => folder) ?? projectOfInput(input);
     const root = path.resolve(io.cwd, project ?? '.', values.root ?? '.');
     const failOn = values['fail-on']?.join(',') ?? DEFAULT_HOOK_FAIL_ON;
     const answer = await runHook({ target, root, failOn, input });
@@ -677,9 +672,12 @@ export async function run(argv: string[], io: Io): Promise<number> {
 
   let result: Output | WorkspaceOutput;
   let scanned: Inventory | WorkspaceInventory;
-  let packageManager: PackageManager;
+  let packageManager: Exclude<PackageManager, 'auto'>;
   try {
-    packageManager = resolvePackageManagerFlag(values['package-manager'], root);
+    packageManager = resolvePackageManager({
+      packageManager: values['package-manager'] as PackageManager | undefined,
+      root,
+    });
     // Checked before the scan, so a mistyped state or key doesn't wait for every file to be read.
     matcher(filter);
     if (fields !== undefined) checkFields(fields);
