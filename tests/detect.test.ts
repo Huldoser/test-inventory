@@ -71,7 +71,7 @@ describe('framework detection', () => {
     });
     await expect(scan({ root })).rejects.toThrow(
       new TypeError(
-        'options.framework is needed, as the project uses Playwright, Vitest and Jest: scan it once with each of "playwright", "vitest", "jest".',
+        'options.framework is needed, as the project uses Playwright, Vitest and Jest: scan them together with --all or scanWorkspace(), check them with test-inventory audit, or scan once with each of "playwright", "vitest", "jest".',
       ),
     );
     expect((await scan({ root, framework: 'vitest', patterns: ['src/*.ts'] })).tests).toHaveLength(1);
@@ -96,7 +96,7 @@ describe('framework detection', () => {
     const code = await run([], { stdout: new PassThrough(), stderr, cwd: root });
     expect(code).toBe(2);
     expect(chunks.join('')).toBe(
-      'test-inventory: --framework is needed, as the project uses Playwright and Vitest: scan it once with each of "playwright", "vitest".\nRun test-inventory --help for usage.\n',
+      'test-inventory: --framework is needed, as the project uses Playwright and Vitest: scan them together with --all or scanWorkspace(), check them with test-inventory audit, or scan once with each of "playwright", "vitest".\nRun test-inventory --help for usage.\n',
     );
   });
 });

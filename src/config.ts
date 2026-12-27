@@ -50,8 +50,9 @@ const CONFIG_FILES: Record<Framework, string[]> = {
   ),
   jest: ['.js', '.ts', '.mjs', '.mts', '.cjs', '.cts', '.json'].map((extension) => `jest.config${extension}`),
   mocha: ['.cjs', '.js', '.mjs', '.yaml', '.yml', '.jsonc', '.json'].map((extension) => `.mocharc${extension}`),
-  // From the root, which the jasmine command runs in; `.mjs` from Jasmine 5.
-  jasmine: ['.mjs', '.json', '.js'].map((extension) => `spec/support/jasmine${extension}`),
+  // From the folder the jasmine command runs in; `.mjs` from Jasmine 5. It reads a `jasmine.json` beside package.json
+  // only when `--config` names it, which is what a project without the others keeps one for.
+  jasmine: [...['.mjs', '.json', '.js'].map((extension) => `spec/support/jasmine${extension}`), 'jasmine.json'],
   // From Cypress 16.5, `.mts` and `.cts` are also found without `--config-file`.
   cypress: ['.ts', '.mjs', '.cjs', '.js', '.mts', '.cts'].map((extension) => `cypress.config${extension}`),
   // The files `wdio run` takes without a config named, in its order.
@@ -1198,25 +1199,6 @@ export class Configs {
     return config;
   }
 
-  /**
-   * The config the jasmine command reads, started in the root: the first of `spec/support/jasmine.mjs` (from Jasmine
-   * 5), `.json` and `.js` there; null without one.
-   */
-  jasmineConfig(): ConfigFile | null {
-    const names = CONFIG_FILES.jasmine.filter((name) => !name.endsWith('.mjs') || atLeast(this.version, 5, 0));
-    const name = names.find((item) => existsSync(path.join(this.root, item)));
-    return name ? this.at(path.join(this.root, name)) : null;
-  }
-
-  /**
-   * The config `cypress run` or `wdio` reads, started in the root without a config named: the first of its config
-   * files there; null without one.
-   */
-  rootConfig(): ConfigFile | null {
-    const name = this.names().find((item) => existsSync(path.join(this.root, item)));
-    return name ? this.at(path.join(this.root, name)) : null;
-  }
-
   /** The config the runner started in a folder would use; null when the folder has none. */
   inFolder(folder: string): ConfigFile | null {
     let config = this.inFolders.get(folder);
@@ -1235,7 +1217,7 @@ export class Configs {
 
   /**
    * Config file names, in the order the runner looks for them; Jest reads `.cts` from 30.0 and `.mts` from 30.4,
-   * Cypress `.mts` and `.cts` from 16.5.
+   * Cypress `.mts` and `.cts` from 16.5, Jasmine `.mjs` from 5.0.
    */
   private names(): string[] {
     if (this.framework === 'jest') {
@@ -1249,6 +1231,9 @@ export class Configs {
       return CONFIG_FILES.cypress.filter(
         (name) => (!name.endsWith('.mts') && !name.endsWith('.cts')) || atLeast(this.version, 16, 5),
       );
+    }
+    if (this.framework === 'jasmine' && !atLeast(this.version, 5, 0)) {
+      return CONFIG_FILES.jasmine.filter((name) => !name.endsWith('.mjs'));
     }
     return CONFIG_FILES[this.framework];
   }

@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { scan } from '../src/index.ts';
+import { scan, scanWorkspace } from '../src/index.ts';
 import { EXAMPLES, fixtures, readGolden } from './examples.ts';
 import { PLAYWRIGHT_PACKAGE, project, VITEST_PACKAGE } from './project.ts';
 
@@ -380,19 +380,29 @@ describe('a Vitest config whose projects or file settings come from code the sca
   });
 });
 
-describe('a runner that reads its config only in the root', () => {
+describe('a runner that reads only the config of the folder it starts in', () => {
   const E2E = "describe('orders', () => {\n  it('places a market order', () => {});\n});\n";
+  const CYPRESS = 'module.exports = { e2e: {} };\n';
   it.each([
     [
       'cypress',
-      'Cypress',
       { cypress: '14.5.0' },
-      { 'apps/web/cypress.config.js': 'module.exports = { e2e: {} };\n', 'apps/web/cypress/e2e/orders.cy.js': E2E },
+      'apps/web/cypress.config.js',
+      { 'apps/web/cypress.config.js': CYPRESS, 'apps/web/cypress/e2e/orders.cy.js': E2E },
     ],
     [
       'webdriverio',
-      'WebdriverIO',
       { '@wdio/cli': '9.20.0' },
+      'apps/web/wdio.conf.js',
+      {
+        'apps/web/wdio.conf.js': "exports.config = { specs: ['./test/**/*.e2e.js'] };\n",
+        'apps/web/test/orders.e2e.js': E2E,
+      },
+    ],
+    [
+      'webdriverio',
+      { '@wdio/cli': '7.40.0' },
+      'apps/web/wdio.conf.js',
       {
         'apps/web/wdio.conf.js': "exports.config = { specs: ['./test/**/*.e2e.js'] };\n",
         'apps/web/test/orders.e2e.js': E2E,
@@ -400,32 +410,151 @@ describe('a runner that reads its config only in the root', () => {
     ],
     [
       'jasmine',
-      'Jasmine',
       { jasmine: '5.13.0' },
+      'apps/web/spec/support/jasmine.json',
       {
         'apps/web/spec/support/jasmine.json': JSON.stringify({ spec_dir: 'spec', spec_files: ['**/*[sS]pec.js'] }),
         'apps/web/spec/orders.spec.js': E2E,
       },
     ],
-  ] as const)('names the folder below the root that has a %s config', async (framework, name, dependencies, files) => {
-    const root = project({ 'package.json': JSON.stringify({ devDependencies: dependencies }), ...files });
+    [
+      'jasmine',
+      { jasmine: '5.13.0' },
+      'apps/web/jasmine.json',
+      {
+        'apps/web/jasmine.json': JSON.stringify({ spec_dir: 'spec', spec_files: ['**/*[sS]pec.js'] }),
+        'apps/web/spec/orders.spec.js': E2E,
+      },
+    ],
+    [
+      'jasmine',
+      { jasmine: '5.13.0' },
+      'jasmine.json',
+      {
+        'jasmine.json': JSON.stringify({ spec_dir: 'spec', spec_files: ['**/*[sS]pec.js'] }),
+        'spec/orders.spec.js': E2E,
+      },
+    ],
+    [
+      'bun',
+      { '@types/bun': '1.3.0' },
+      'apps/web/bunfig.toml',
+      { 'apps/web/bunfig.toml': '[test]\nroot = "specs"\n', 'apps/web/specs/orders.test.js': E2E },
+    ],
+  ] as const)('scans the project of a folder below the root that has a %s config', async (...given) => {
+    const [framework, devDependencies, config, files] = given;
+    const root = project({
+      'package.json': JSON.stringify({ devDependencies }),
+      ...files,
+      // Beside the project, or outside what its config takes.
+      'tools/orders.md': 'How orders are placed',
+    });
     const inventory = await scan({ root, framework });
-    expect(inventory.diagnostics.map((diagnostic) => diagnostic.message)).toEqual([
-      `No patterns were given, and no ${name} config is in the root, the only place the scan reads it from, so there are no test files to find. There is one in apps/web: scan that folder, or give patterns.`,
+    expect(inventory.diagnostics).toEqual([]);
+    expect(inventory.files.map((file) => [file.relativeFilePath, file.config])).toEqual([
+      [Object.keys(files)[1], config],
+    ]);
+    expect(inventory.tests.map((test) => test.fullName)).toEqual(['orders > places a market order']);
+    // The same file given by a pattern runs with the same config.
+    const byPattern = await scan({ root, framework, patterns: ['**/orders.*.js'] });
+    expect(byPattern.files.map((file) => file.config)).toEqual([config]);
+    expect(await scanWorkspace({ root, frameworks: [framework] })).toMatchObject({ summary: { testCount: 1 } });
+  });
+
+  it('keeps projects apart, and leaves out the files that none of them runs', async () => {
+    const root = project({
+      'package.json': JSON.stringify({ devDependencies: { cypress: '14.5.0' } }),
+      'apps/web/cypress.config.js': "module.exports = { e2e: { specPattern: 'e2e/*.cy.js', retries: 2 } };\n",
+      'apps/web/e2e/orders.cy.js': E2E,
+      'apps/web/drafts/orders.cy.js': E2E,
+      'apps/admin/cypress.config.js': CYPRESS,
+      'apps/admin/cypress/e2e/limits.cy.js': E2E,
+      'cypress/e2e/quotes.cy.js': E2E,
+    });
+    const inventory = await scan({ root, framework: 'cypress' });
+    expect(inventory.tests.map((test) => [test.relativeFilePath, test.retries])).toEqual([
+      ['apps/admin/cypress/e2e/limits.cy.js', null],
+      ['apps/web/e2e/orders.cy.js', 2],
     ]);
   });
 
-  it('names the nearest folder, and of those as near, the first by name', async () => {
-    const config = 'module.exports = { e2e: {} };\n';
+  it('gives a file its own folder has no config for to the outermost config above it', async () => {
     const root = project({
       'package.json': JSON.stringify({ devDependencies: { cypress: '14.5.0' } }),
-      'apps/web/cypress.config.js': config,
-      'apps/admin/cypress.config.js': config,
-      'e2e/cypress.config.js': config,
-      'tools/e2e/legacy/cypress.config.js': config,
+      'apps/cypress.config.js': "module.exports = { e2e: { specPattern: '**/*.cy.js' } };\n",
+      'apps/web/cypress.config.js': "module.exports = { e2e: { specPattern: '**/*.cy.js' } };\n",
+      'apps/web/orders.cy.js': E2E,
+    });
+    const scanned = await scan({ root, framework: 'cypress' });
+    expect(scanned.files.map((file) => file.config)).toEqual(['apps/cypress.config.js']);
+    const given = await scan({ root, framework: 'cypress', patterns: ['apps/web/*.cy.js'] });
+    expect(given.files.map((file) => file.config)).toEqual(['apps/web/cypress.config.js']);
+  });
+
+  it('leaves a config that a script starts the runner with to the folder of the script', async () => {
+    const files = {
+      'e2e/cypress.config.js': "module.exports = { e2e: { specPattern: 'e2e/orders/*.cy.js' } };\n",
+      'e2e/orders/limits.cy.js': E2E,
+      'e2e/e2e/orders/quotes.cy.js': E2E,
+    };
+    const listed = async (scripts: Record<string, string>) => {
+      const manifest = JSON.stringify({ scripts, devDependencies: { cypress: '14.5.0' } });
+      const inventory = await scan({ root: project({ 'package.json': manifest, ...files }), framework: 'cypress' });
+      return inventory.files.map((file) => file.relativeFilePath);
+    };
+    // Started in the root, the pattern is read from there; started beside the config, from its folder.
+    expect(await listed({ e2e: 'cypress run --config-file e2e/cypress.config.js' })).toEqual([
+      'e2e/orders/limits.cy.js',
+    ]);
+    expect(await listed({})).toEqual(['e2e/e2e/orders/quotes.cy.js']);
+    expect(await listed({ e2e: 'cypress run' })).toEqual(['e2e/e2e/orders/quotes.cy.js']);
+    expect(await listed({ e2e: 'cypress run --config-file $DESK_CONFIG' })).toEqual(['e2e/e2e/orders/quotes.cy.js']);
+  });
+
+  it('takes no config for a file outside the root, not even one above it', async () => {
+    const folder = project({
+      'cypress.config.js': 'module.exports = { e2e: { retries: 2 } };\n',
+      'desk/package.json': '{"devDependencies":{"cypress":"14.5.0"}}',
+      'shared/orders.cy.js': E2E,
+    });
+    const inventory = await scan({
+      root: path.join(folder, 'desk'),
+      framework: 'cypress',
+      patterns: ['../shared/*.cy.js'],
+    });
+    expect(inventory.files.map((file) => [file.relativeFilePath, file.config])).toEqual([
+      ['../shared/orders.cy.js', null],
+    ]);
+    expect(inventory.configs).toEqual([]);
+  });
+
+  it('reads only the config in the root when there is one', async () => {
+    const root = project({
+      'package.json': JSON.stringify({ devDependencies: { cypress: '14.5.0' } }),
+      'cypress.config.js': CYPRESS,
+      'cypress/e2e/orders.cy.js': E2E,
+      'examples/cypress.config.js': CYPRESS,
+      'examples/cypress/e2e/orders.cy.js': E2E,
     });
     const inventory = await scan({ root, framework: 'cypress' });
-    expect(inventory.diagnostics[0].message).toMatch(/ There is one in e2e: scan that folder, or give patterns\.$/);
+    expect(inventory.files.map((file) => file.relativeFilePath)).toEqual(['cypress/e2e/orders.cy.js']);
+  });
+
+  it('runs every file from the root when a root script runs bun test, or its own bunfig.toml is for tests', async () => {
+    const files = {
+      'apps/web/bunfig.toml': '[test]\nroot = "specs"\n',
+      'apps/web/specs/orders.test.js': E2E,
+      'apps/web/quotes.test.js': E2E,
+    };
+    const all = ['apps/web/quotes.test.js', 'apps/web/specs/orders.test.js'];
+    const scripted = project({ 'package.json': JSON.stringify({ scripts: { test: 'bun test' } }), ...files });
+    const own = project({ 'package.json': '{}', 'bunfig.toml': '[test]\ntimeout = 1000\n', ...files });
+    const installs = project({ 'package.json': '{}', 'bunfig.toml': '[install]\nexact = true\n', ...files });
+    const listed = async (root: string) =>
+      (await scan({ root, framework: 'bun', frameworkVersion: '1.3.0' })).files.map((file) => file.relativeFilePath);
+    expect(await listed(scripted)).toEqual(all);
+    expect(await listed(own)).toEqual(all);
+    expect(await listed(installs)).toEqual(['apps/web/specs/orders.test.js']);
   });
 
   it('says there is none when no folder below the root has one either', async () => {
@@ -435,7 +564,7 @@ describe('a runner that reads its config only in the root', () => {
     });
     const inventory = await scan({ root, framework: 'cypress' });
     expect(inventory.diagnostics.map((diagnostic) => diagnostic.message)).toEqual([
-      'No patterns were given, and no Cypress config is in the root, the only place the scan reads it from, so there are no test files to find.',
+      'No patterns were given, and no Cypress config is in the root or a folder below it, so there are no test files to find.',
     ]);
   });
 });
