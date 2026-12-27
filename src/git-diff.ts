@@ -1,10 +1,12 @@
 import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, statSync } from 'node:fs';
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { diffInventories, diffWorkspace, type InventoryDiff, type WorkspaceDiff } from './diff.ts';
+import { gitEnvironment, ignoredGlobs, LIST_IGNORED } from './git.ts';
 import { diffTreeGuardrails } from './guardrails.ts';
 import {
   checkFlag,
@@ -89,16 +91,6 @@ export function shouldMaterializePath(relativePath: string): boolean {
   return !SKIPPED_BINARY_ASSET.test(relativePath) || SNAPSHOT_SEGMENT.test(relativePath);
 }
 
-/**
- * The environment git runs in. For a hook in a linked worktree, git sets GIT_DIR without the folder it belongs to, and
- * every folder then passes for the top of the repository, so git is left to find it again.
- */
-export function gitEnvironment(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
-  const { GIT_DIR, ...rest } = process.env;
-  const isHook = rest.GIT_PREFIX !== undefined && rest.GIT_WORK_TREE === undefined;
-  return { ...rest, ...(GIT_DIR === undefined || isHook ? {} : { GIT_DIR }), ...extra };
-}
-
 export function runGit(
   args: string[],
   cwd: string,
@@ -133,9 +125,12 @@ async function resolveCommit(ref: string, option: string, cwd: string, signal: A
   }
 }
 
+const MAX_CONCURRENT_WRITES = 64;
+const MAX_NODE_MODULES_DEPTH = 4;
+
 /**
- * Streams every blob listed in `entries` from a single `git cat-file --batch` process directly to `dest` without
- * buffering the whole repository in memory.
+ * Streams every blob listed in `entries` from a single `git cat-file --batch` process directly to `dest` with bounded
+ * write concurrency so large repositories neither hold unbounded buffers in memory nor exhaust file descriptors.
  */
 async function materializeBlobs(
   entries: TreeEntry[],
@@ -153,7 +148,6 @@ async function materializeBlobs(
     signal: signal ?? undefined,
   });
 
-  const writes: Promise<void>[] = [];
   const writeEntry = async (relativePath: string, data: Buffer): Promise<void> => {
     const target = path.resolve(dest, relativePath);
     const dir = path.dirname(target);
@@ -164,47 +158,67 @@ async function materializeBlobs(
     await writeFile(target, data);
   };
 
-  await new Promise<void>((resolve, reject) => {
+  // Reading waits for the writes of what was read, and git waits for the reading. No write is left alone while waiting
+  // for more output, as its error would then have nobody to go to.
+  const read = async (): Promise<void> => {
     let buffer: Buffer = Buffer.alloc(0);
-    let entryIndex = 0;
-
-    const drain = () => {
-      while (entryIndex < entries.length) {
-        const newline = buffer.indexOf(0x0a);
-        if (newline === -1) return;
+    let next = 0;
+    for await (const chunk of child.stdout as AsyncIterable<Buffer>) {
+      buffer = Buffer.concat([buffer, chunk]);
+      const files: [relativePath: string, data: Buffer][] = [];
+      for (let newline = buffer.indexOf(0x0a); newline !== -1; newline = buffer.indexOf(0x0a)) {
         const header = buffer.subarray(0, newline).toString('utf8');
-        const size = Number(header.slice(header.lastIndexOf(' ') + 1));
-        const total = newline + 1 + size + 1;
-        if (buffer.length < total) return;
-        const payload = Buffer.from(buffer.subarray(newline + 1, newline + 1 + size));
-        buffer = buffer.subarray(total);
-        const entry = entries[entryIndex++];
-        writes.push(writeEntry(entry.relativePath, payload));
+        const end = newline + 1 + Number(header.slice(header.lastIndexOf(' ') + 1));
+        if (buffer.length <= end) break;
+        files.push([entries[next++].relativePath, buffer.subarray(newline + 1, end)]);
+        buffer = buffer.subarray(end + 1);
       }
-    };
-
-    child.stdout.on('data', (chunk: Buffer) => {
-      buffer = buffer.length === 0 ? chunk : Buffer.concat([buffer, chunk]);
-      drain();
-    });
-    child.on('error', reject);
-    child.on('close', () => {
-      resolve();
-    });
-    child.stdin.end(`${entries.map((entry) => entry.oid).join('\n')}\n`);
-  });
+      for (let at = 0; at < files.length; at += MAX_CONCURRENT_WRITES) {
+        await Promise.all(files.slice(at, at + MAX_CONCURRENT_WRITES).map((file) => writeEntry(...file)));
+      }
+    }
+  };
+  const reading = read();
+  const closing = [once(child, 'close'), once(child.stdin, 'close')];
+  child.stdin.end(`${entries.map((entry) => entry.oid).join('\n')}\n`);
+  try {
+    await Promise.all([reading, ...closing]);
+  } catch (error) {
+    // Git would wait forever on output nobody reads any more.
+    child.kill();
+    await Promise.allSettled([reading]);
+    throw error;
+  }
 
   signal?.throwIfAborted();
-  await Promise.all(writes);
 }
 
-/** Untracked `.gitignore`d files present in `realRoot`, excluded when comparing a git commit against the working tree. */
+/** Untracked `.gitignore`d globs present in `realRoot`, excluded when comparing a git commit against the working tree. */
 async function gitIgnoredUntracked(realRoot: string, signal: AbortSignal | null): Promise<string[]> {
-  const raw = await runGit(['ls-files', '--others', '--ignored', '--exclude-standard', '-z'], realRoot, signal);
-  return raw
-    .split('\0')
-    .filter((file) => file.length > 0)
-    .map(toPosixPath);
+  try {
+    return ignoredGlobs(await runGit(LIST_IGNORED, realRoot, signal));
+  } catch {
+    signal?.throwIfAborted();
+    // Git refuses to list folders from inside one it ignores; there is nothing to leave out of that one.
+    return [];
+  }
+}
+
+/** Links root and nested workspace `node_modules` folders (up to depth 4) whose parent folder exists in `tempDir`. */
+async function linkNodeModules(liveDir: string, tempDir: string, depth = 0): Promise<void> {
+  const liveModules = path.join(liveDir, 'node_modules');
+  const tempModules = path.join(tempDir, 'node_modules');
+  if (existsSync(liveModules) && !existsSync(tempModules)) {
+    await symlink(liveModules, tempModules, 'junction');
+  }
+  if (depth >= MAX_NODE_MODULES_DEPTH) return;
+  for (const entry of await readdir(liveDir, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name === 'node_modules' || entry.name === '.git') continue;
+    const nextTemp = path.join(tempDir, entry.name);
+    if (existsSync(nextTemp)) {
+      await linkNodeModules(path.join(liveDir, entry.name), nextTemp, depth + 1);
+    }
+  }
 }
 
 /**
@@ -238,11 +252,7 @@ async function withGitTree<T>(
   const tempToplevel = await realpath(await mkdtemp(path.join(tmpdir(), 'test-inventory-git-')));
   try {
     await materializeBlobs(entries, tempToplevel, toplevel, signal, env);
-    const liveNodeModules = path.join(toplevel, 'node_modules');
-    const tempNodeModules = path.join(tempToplevel, 'node_modules');
-    if (existsSync(liveNodeModules) && !existsSync(tempNodeModules)) {
-      await symlink(liveNodeModules, tempNodeModules, 'junction');
-    }
+    await linkNodeModules(toplevel, tempToplevel);
     const scanRoot = subpath === '' ? tempToplevel : path.join(tempToplevel, subpath);
     await mkdir(scanRoot, { recursive: true });
     return await run(scanRoot);

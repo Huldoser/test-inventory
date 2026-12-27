@@ -5,14 +5,8 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { parseDiffFailOn } from './audit.ts';
 import { diffFindings, type DiffFinding } from './diff-findings.ts';
-import {
-  diffWorkspaceRevisions,
-  gitEnvironment,
-  locateInGit,
-  runGit,
-  shouldMaterializePath,
-  type Revisions,
-} from './git-diff.ts';
+import { diffWorkspaceRevisions, locateInGit, runGit, shouldMaterializePath, type Revisions } from './git-diff.ts';
+import { gitEnvironment } from './git.ts';
 import type { HookTarget } from './hooks.ts';
 
 /** What a hook run answers its agent, or git, with. */
