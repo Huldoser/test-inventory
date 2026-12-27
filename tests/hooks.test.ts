@@ -5,6 +5,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  rmSync,
   statSync,
   symlinkSync,
   utimesSync,
@@ -13,6 +14,7 @@ import {
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_HOOK_FAIL_ON, initHooks } from '../src/index.ts';
+import { commitsWithoutHooks } from '../src/no-verify.ts';
 import { toolVersion } from '../src/version.ts';
 import { commit, git, repository, runCli, write } from './git.ts';
 import { project } from './project.ts';
@@ -56,6 +58,12 @@ async function hook(agent: string, root: string, event: string, more: object = {
 function read(root: string, file: string): { version?: number; env?: object; hooks: Record<string, unknown[]> } {
   return JSON.parse(readFileSync(path.join(root, file), 'utf8')) as ReturnType<typeof read>;
 }
+
+/** The hook Claude Code runs before a git command. */
+const claudeGuard = (command: string) => ({
+  matcher: 'Bash',
+  hooks: [{ type: 'command', if: 'Bash(git *)', command, timeout: 120 }],
+});
 
 describe('hook claude', SLOW, () => {
   it('sends each change since the session started back once, committed or not', async () => {
@@ -203,6 +211,212 @@ describe('hook cursor and hook gemini', SLOW, () => {
   });
 });
 
+describe('a session whose branch changes', SLOW, () => {
+  const kept = (root: string) => {
+    const folder = path.join(root, '.git/test-inventory');
+    return path.join(folder, readdirSync(folder)[0], 'session.json');
+  };
+
+  it.each([
+    ['a switch to another branch', (root: string) => git(root, 'switch', '-q', 'release')],
+    ['a reset', (root: string) => git(root, 'reset', '-q', '--hard', 'release')],
+    ['a rebase', (root: string) => git(root, 'rebase', '-q', '--onto', 'release', 'main~1')],
+  ])('does not blame the agent for what %s brings', async (_, move) => {
+    const root = repository(FILES);
+    git(root, 'switch', '-q', '-c', 'release');
+    write(root, { [SPEC]: LESS });
+    commit(root);
+    git(root, 'switch', '-q', 'main');
+    write(root, { 'src/limits.ts': 'export const LIMIT = 100;\n' });
+    commit(root);
+    expect(await hook('claude', root, 'SessionStart')).toBeNull();
+    move(root);
+    expect(await hook('claude', root, 'Stop')).toBeNull();
+    // What it does from there on counts.
+    write(root, { [SPEC]: LESS.replace("test('rejects", "test.skip('rejects") });
+    const answer = await hook('claude', root, 'Stop');
+    expect(answer?.reason).toContain('[newly-skipped]');
+    expect(answer?.reason).not.toContain('[assertions-weakened]');
+  });
+
+  it('starts over when a session is resumed on another branch', async () => {
+    const root = repository(FILES);
+    git(root, 'switch', '-q', '--orphan', 'docs');
+    write(root, { 'README.md': 'How orders are filled' });
+    commit(root);
+    git(root, 'switch', '-q', 'main');
+    await hook('claude', root, 'SessionStart');
+    git(root, 'switch', '-q', 'docs');
+    await hook('claude', root, 'SessionStart', { source: 'resume' });
+    expect((JSON.parse(readFileSync(kept(root), 'utf8')) as { head: string }).head).toBe(
+      git(root, 'rev-parse', 'HEAD'),
+    );
+  });
+
+  it('still reports what the agent committed, also by amending the commit it started on', async () => {
+    const root = repository(FILES);
+    await hook('claude', root, 'SessionStart');
+    write(root, { [SPEC]: LESS });
+    git(root, 'commit', '-qa', '--amend', '--no-verify', '-m', 'Fill orders');
+    expect((await hook('claude', root, 'Stop'))?.reason).toContain('[assertions-weakened]');
+  });
+
+  it('keeps a session of 0.20, which has no commit, and one of a repository whose reflog is gone', async () => {
+    const root = repository(FILES);
+    await hook('claude', root, 'SessionStart');
+    const { head, ...old } = JSON.parse(readFileSync(kept(root), 'utf8')) as Record<string, unknown>;
+    expect(head).toBe(git(root, 'rev-parse', 'HEAD'));
+    writeFileSync(kept(root), JSON.stringify(old));
+    write(root, { [SPEC]: LESS });
+    expect((await hook('claude', root, 'Stop'))?.reason).toContain('[assertions-weakened]');
+
+    git(root, 'commit', '-qa', '--amend', '--no-verify', '-m', 'Fill orders');
+    rmSync(path.join(root, '.git/logs'), { recursive: true });
+    expect(await hook('claude', root, 'Stop')).toBeNull();
+    git(root, 'switch', '-q', '--orphan', 'empty');
+    expect(await hook('claude', root, 'Stop')).toBeNull();
+  });
+});
+
+describe('a commit that skips the hooks', SLOW, () => {
+  const refused = expect.stringContaining('would skip the git hooks') as string;
+  const command = 'git commit --no-verify -m "Fill orders"';
+
+  it('is denied in the form each agent reads, before a session is looked at', async () => {
+    const root = project({});
+    expect(
+      await hook('claude', root, 'PreToolUse', { tool_name: 'Bash', tool_input: { command: `cd web && ${command}` } }),
+    ).toEqual({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'deny',
+        permissionDecisionReason: refused,
+      },
+    });
+    const shell = { tool_name: 'run_shell_command', tool_input: { command } };
+    expect(await hook('gemini', root, 'BeforeTool', shell)).toEqual({ decision: 'deny', reason: refused });
+    expect(await hook('cursor', root, 'beforeShellExecution', { command })).toEqual({
+      permission: 'deny',
+      user_message: refused,
+      agent_message: refused,
+    });
+  });
+
+  it('leaves every other command to the agent and its user', async () => {
+    const root = project({});
+    const input = { command: 'git commit -m "Fill orders"' };
+    expect(await hook('claude', root, 'PreToolUse', { tool_input: input })).toBeNull();
+    expect(await hook('gemini', root, 'BeforeTool', { tool_input: input })).toEqual({});
+    expect(await hook('cursor', root, 'beforeShellExecution', input)).toEqual({ permission: 'allow' });
+    expect(await hook('claude', root, 'PreToolUse', { tool_input: { file_path: 'orders.ts' } })).toBeNull();
+  });
+
+  it.each([
+    'git commit -n',
+    'git commit -anm "Fill orders"',
+    'git commit -a -n -m x',
+    'git commit -S -n',
+    'git commit -u --no-verify',
+    'git commit --no-verif -m x',
+    "git commit '--no-verify'",
+    'git -C web -c user.name=desk --no-pager commit --no-verify',
+    '/usr/bin/git commit -n',
+    'HUSKY=0 git commit -n',
+    'sudo env CI=1 git commit -n',
+    'npm test; git commit -n',
+    'npm test\ngit commit -n',
+    'if npm test; then git commit -n; fi',
+    '(git add -A && git commit -n)',
+    'echo $(git commit -n)',
+    'git commit \\\n  --no-verify',
+    'git\\ commit; git commit -n',
+    "git commit -n -F - <<'EOF'\nFill orders\nEOF",
+  ])('is found in %s', (line) => {
+    expect(commitsWithoutHooks(line)).toBe(true);
+  });
+
+  it.each([
+    'git commit',
+    'git commit -m "explain why --no-verify is refused"',
+    'git commit -m --no-verify',
+    'git commit --message --no-verify',
+    'git commit -m "x" -- -n',
+    'git commit -mn',
+    'git commit -am "say \\"git commit -n\\" is refused; git commit -n"',
+    'git commit -uno',
+    'git commit --message=-n',
+    'git commit --no-verbose',
+    'git commit # -n',
+    'git push --no-verify',
+    'git log -n 5',
+    'git',
+    'echo git commit -n',
+    'grep -n commit README.md',
+    'git commit -m "$(cat <<\'EOF\'\nDon\'t say "skip"; git commit -n\nEOF\n)"',
+    'cat <<EOF > notes.md\ngit commit -n\nEOF',
+    '',
+  ])('is not seen in %s', (line) => {
+    expect(commitsWithoutHooks(line)).toBe(false);
+  });
+
+  it('is what the matcher Cursor is given lets through', () => {
+    const root = project({});
+    initHooks({ root, targets: ['cursor'] });
+    const [{ matcher }] = read(root, '.cursor/hooks.json').hooks.beforeShellExecution as { matcher: string }[];
+    const matches = (line: string) => new RegExp(matcher).test(line);
+    for (const line of ['git commit -n', 'cd web && git commit -anm x', "git commit \\\n '--no-verify'"]) {
+      expect(matches(line), line).toBe(true);
+    }
+    for (const line of ['git commit -m "Fill orders"', 'git status', 'npm test -- -n']) {
+      expect(matches(line), line).toBe(false);
+    }
+  });
+});
+
+describe('the project an agent names in its input', SLOW, () => {
+  it('is checked when no variable names it, and the session is told apart by any of its names', async () => {
+    const root = repository(FILES);
+    const outside = path.dirname(root);
+    for (const place of [
+      { session_id: 'roots', workspace_roots: [root], cwd: '/' },
+      { session_id: 'cwd', cwd: root },
+      { session_id: 'no roots', workspace_roots: [], cwd: root },
+    ]) {
+      write(root, { [SPEC]: TESTS });
+      expect(await hook('cursor', outside, 'sessionStart', place)).toEqual({});
+      write(root, { [SPEC]: SKIPPED });
+      expect((await hook('cursor', outside, 'stop', place))?.followup_message).toContain('[newly-skipped]');
+    }
+    const camel = { session_id: undefined, sessionId: 'desk-3' };
+    write(root, { [SPEC]: TESTS });
+    await hook('gemini', root, 'SessionStart', camel);
+    write(root, { [SPEC]: LESS });
+    await hook('gemini', root, 'SessionStart', { session_id: undefined, sessionId: 'desk-4' });
+    expect((await hook('gemini', root, 'AfterAgent', camel))?.reason).toContain('[assertions-weakened]');
+    expect(await hook('gemini', root, 'AfterAgent', { session_id: undefined, sessionId: 'desk-4' })).toEqual({});
+  });
+
+  it('is told that only the user can allow a weaker test', async () => {
+    const root = repository(FILES);
+    write(root, { [SPEC]: SKIPPED });
+    expect((await hook('claude', root, 'Stop'))?.reason).toMatch(
+      /\n\nKeep a change only if the user explicitly asked to remove, skip, or relax that test; otherwise fix the code under test and restore these checks\.$/,
+    );
+  });
+
+  it('is checked for a config above the project too', async () => {
+    const root = repository({
+      'vitest.shared.ts': "export default { test: { include: ['tests/**/*.test.ts'] } };\n",
+      ...Object.fromEntries(Object.entries(FILES).map(([name, text]) => [`web/${name}`, text])),
+      'web/vitest.config.ts': "export { default } from '../vitest.shared';\n",
+    });
+    const env = { CLAUDE_PROJECT_DIR: path.join(root, 'web') };
+    await hook('claude', root, 'SessionStart', {}, env);
+    write(root, { 'vitest.shared.ts': "export default { test: { include: ['e2e/**/*.test.ts'] } };\n" });
+    expect((await hook('claude', root, 'Stop', {}, env))?.reason).toContain('[uncollected]');
+  });
+});
+
 describe('hook git', SLOW, () => {
   it('checks what is staged, not the working copy', async () => {
     const root = repository(FILES);
@@ -213,7 +427,8 @@ describe('hook git', SLOW, () => {
     const refused = await runCli(['hook', 'git'], root);
     expect(refused.code).toBe(1);
     expect(refused.stderr).toContain('- [newly-skipped] tests/orders.test.ts:3 "fills a limit order"');
-    expect(refused.stderr).toContain('--no-verify');
+    expect(refused.stderr).toContain('\nFix the tests or the code under test before committing.\n');
+    expect(refused.stderr).not.toContain('--no-verify');
     expect((await runCli(['hook', 'git', '--fail-on', 'focused'], root)).code).toBe(0);
     git(root, 'reset', '-q', '--hard');
 
@@ -283,13 +498,28 @@ describe('init-hooks', SLOW, () => {
       'claude: .claude/settings.json (created)\ncursor: .cursor/hooks.json (created)\ngemini: .gemini/settings.json (created)\ngit: .git/hooks/pre-commit (created)\n',
     );
     const claude = { hooks: [{ type: 'command', command: `${RUN} claude`, timeout: 120 }] };
-    expect(read(root, '.claude/settings.json')).toEqual({ hooks: { SessionStart: [claude], Stop: [claude] } });
+    expect(read(root, '.claude/settings.json')).toEqual({
+      hooks: { SessionStart: [claude], PreToolUse: [claudeGuard(`${RUN} claude`)], Stop: [claude] },
+    });
     const cursor = { command: `${RUN} cursor`, timeout: 120 };
-    expect(read(root, '.cursor/hooks.json')).toEqual({ version: 1, hooks: { sessionStart: [cursor], stop: [cursor] } });
+    expect(read(root, '.cursor/hooks.json')).toEqual({
+      version: 1,
+      hooks: {
+        sessionStart: [cursor],
+        beforeShellExecution: [{ ...cursor, matcher: expect.any(String) as string }],
+        stop: [cursor],
+      },
+    });
     const gemini = {
       hooks: [{ name: 'test-inventory', type: 'command', command: `${RUN} gemini`, timeout: 120_000 }],
     };
-    expect(read(root, '.gemini/settings.json')).toEqual({ hooks: { SessionStart: [gemini], AfterAgent: [gemini] } });
+    expect(read(root, '.gemini/settings.json')).toEqual({
+      hooks: {
+        SessionStart: [gemini],
+        BeforeTool: [{ matcher: 'run_shell_command', ...gemini }],
+        AfterAgent: [gemini],
+      },
+    });
     const file = path.join(root, '.git/hooks/pre-commit');
     expect(readFileSync(file, 'utf8')).toBe(
       `#!/bin/sh\nset -e\n\n# test-inventory: refuse a commit that weakens the tests\n${RUN} git\n`,
@@ -340,13 +570,20 @@ describe('init-hooks', SLOW, () => {
     expect(read(root, '.claude/settings.json')).toEqual({
       env: { TZ: 'UTC' },
       hooks: {
-        PreToolUse: [{ matcher: 'Bash', hooks: [notify] }],
+        PreToolUse: [{ matcher: 'Bash', hooks: [notify] }, claudeGuard(`${RUN} claude --fail-on focused,removed`)],
         SessionStart: [claude],
         Stop: [{ matcher: '', hooks: [notify] }, { hooks: [notify] }, 'left as it is', claude],
       },
     });
     const cursor = { command: `${RUN} cursor`, timeout: 120 };
-    expect(read(root, '.cursor/hooks.json')).toEqual({ version: 2, hooks: { stop: [cursor], sessionStart: [cursor] } });
+    expect(read(root, '.cursor/hooks.json')).toEqual({
+      version: 2,
+      hooks: {
+        stop: [cursor],
+        sessionStart: [cursor],
+        beforeShellExecution: [{ ...cursor, matcher: expect.any(String) as string }],
+      },
+    });
     expect(readFileSync(path.join(root, '.husky/pre-commit'), 'utf8')).toBe(
       `npm run lint\n\n# test-inventory diff --git HEAD\n${RUN} git --fail-on focused\nnpm run typecheck\n`,
     );
@@ -392,6 +629,74 @@ describe('init-hooks', SLOW, () => {
       relativeFilePath: '../.husky/pre-commit',
       command: `${RUN} git --root "web"`,
     });
+  });
+
+  it('runs the version a manifest above the project installs, within the repository', () => {
+    const manifest = '{"devDependencies":{"test-inventory":"^0.20.0"}}';
+    const command = (root: string) => initHooks({ root, targets: ['claude'], dryRun: true }).files[0].command;
+    const root = repository({ 'package.json': manifest, 'apps/web/package.json': '{ /* the desk */ }' });
+    expect(command(path.join(root, 'apps/web'))).toBe('npx test-inventory hook claude');
+    const nested = repository({ 'web/README.md': 'The trading desk' });
+    write(path.dirname(nested), { [`${path.basename(nested)}/web/package.json`]: '{' });
+    expect(command(path.join(nested, 'web'))).toBe(`${RUN} claude`);
+    // Outside a repository, the folders above may belong to anything.
+    const outside = project({ 'package.json': manifest, 'web/package.json': '{}' });
+    expect(command(path.join(outside, 'web'))).toBe(`${RUN} claude`);
+    expect(command(outside)).toBe('npx test-inventory hook claude');
+  });
+
+  it('changes only the hooks of settings with comments', () => {
+    const before = `{
+  // Times are in New York.
+  "env": { "TZ": "America/New_York", },
+  "hooks": {
+    /* Read the fills aloud. */
+    "Stop": [{ "hooks": [{ "type": "command", "command": "say done" }] }],
+  },
+}
+`;
+    const root = project({
+      '.claude/settings.json': before,
+      '.cursor/hooks.json': '{\n  // No hooks yet\n  "hooks": {},\n}\n',
+    });
+    const run = () => initHooks({ root, targets: ['claude', 'cursor'] }).files.map(({ status }) => status);
+    expect(run()).toEqual(['updated', 'updated']);
+    const after = readFileSync(path.join(root, '.claude/settings.json'), 'utf8');
+    for (const kept of [
+      '// Times are in New York.',
+      '"env": { "TZ": "America/New_York", }',
+      '/* Read the fills aloud. */',
+    ])
+      expect(after).toContain(kept);
+    const hooks = after.replace(/\/\/.*|\/\*.*\*\//g, '').replace(/,(?=\s*[}\]])/g, '');
+    const claude = { hooks: [{ type: 'command', command: `${RUN} claude`, timeout: 120 }] };
+    expect((JSON.parse(hooks) as { hooks: object }).hooks).toEqual({
+      SessionStart: [claude],
+      PreToolUse: [claudeGuard(`${RUN} claude`)],
+      Stop: [{ hooks: [{ type: 'command', command: 'say done' }] }, claude],
+    });
+    const cursor = readFileSync(path.join(root, '.cursor/hooks.json'), 'utf8');
+    expect(cursor).toMatch(/^\{\n {2}\/\/ No hooks yet\n {2}"hooks": \{\n {4}"sessionStart": \[/);
+    expect(cursor).toContain('"version": 1');
+    expect(run()).toEqual(['unchanged', 'unchanged']);
+    write(root, { '.claude/settings.json': '// nothing here\n' });
+    expect(() => initHooks({ root, targets: ['claude'] })).toThrow('settings.json must hold a JSON object');
+  });
+
+  it('checks a commit before a pre-commit script leaves with 0', () => {
+    const root = repository(FILES);
+    const file = path.join(root, '.git/hooks/pre-commit');
+    const install = () => initHooks({ root, targets: ['git'] }).files[0];
+    const block = `# test-inventory: refuse a commit that weakens the tests\n${RUN} git || exit 1\n`;
+    for (const exit of ['exit 0', 'exit', '  exit 0; # done']) {
+      writeFileSync(file, `#!/bin/sh\nnpm run lint\n\n${exit}\n\n`);
+      expect(install()).toMatchObject({ status: 'updated', command: `${RUN} git` });
+      expect(readFileSync(file, 'utf8')).toBe(`#!/bin/sh\nnpm run lint\n\n${block}\n${exit}\n`);
+      expect(install().status).toBe('unchanged');
+    }
+    writeFileSync(file, `#!/bin/sh\n${RUN} git\nexit 0\n`);
+    install();
+    expect(readFileSync(file, 'utf8')).toBe(`#!/bin/sh\n${RUN} git || exit 1\nexit 0\n`);
   });
 
   it('writes nothing when one of the hooks cannot be installed', async () => {
