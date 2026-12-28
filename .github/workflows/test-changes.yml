@@ -18,7 +18,7 @@ jobs:
         with:
           persist-credentials: false
       - id: tests
-        uses: Huldoser/test-inventory-action@48c58d6a8e94ff844f377c126926a538f6cd66cf # v0.10.0
+        uses: Huldoser/test-inventory-action@f882aeb542abc4f6e411d567976b170af9c616f0 # v0.11.0
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
