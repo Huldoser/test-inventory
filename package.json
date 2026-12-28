@@ -90,8 +90,8 @@
     "changeset": "changeset"
   },
   "dependencies": {
-    "minimatch": "^11.0.13",
-    "oxc-parser": "0.163.0",
+    "minimatch": "^11.0.28",
+    "oxc-parser": "0.165.0",
     "picomatch": "^4.0.7",
     "tinyglobby": "^0.2.17"
   },
@@ -102,26 +102,26 @@
     "@types/node": "~22.12.0",
     "@types/picomatch": "^4.0.3",
     "@vitest/coverage-v8": "5.1.1",
-    "ajv": "^8.20.0",
+    "ajv": "^8.21.0",
     "eslint": "~10.17.0",
     "prettier": "3.10.3",
     "publint": "^0.3.25",
     "ts-json-schema-generator": "2.10.0",
     "typedoc": "^0.28.20",
-    "typedoc-plugin-markdown": "^4.14.1",
+    "typedoc-plugin-markdown": "^4.14.2",
     "typedoc-vitepress-theme": "^1.1.4",
     "typescript": "~6.0.3",
-    "typescript-eslint": "~8.76.0",
+    "typescript-eslint": "~8.77.0",
     "vitepress": "2.0.0-alpha.21",
     "vitepress-plugin-llms": "^1.14.0",
     "vitest": "5.1.1"
   },
   "overrides": {
     "typedoc": {
-      "minimatch": "^11.0.13"
+      "minimatch": "^11.0.28"
     },
     "vitepress-plugin-llms": {
-      "minimatch": "^11.0.13"
+      "minimatch": "^11.0.28"
     }
   }
 }
