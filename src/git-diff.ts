@@ -184,9 +184,10 @@ async function materializeBlobs(
   try {
     await Promise.all([reading, ...closing]);
   } catch (error) {
-    // Git would wait forever on output nobody reads any more.
+    // Git would wait forever on output nobody reads any more, and waiting for it to close releases its cwd on Windows.
+    child.stdin.destroy();
     child.kill();
-    await Promise.allSettled([reading]);
+    await Promise.allSettled([reading, ...closing]);
     throw error;
   }
 
