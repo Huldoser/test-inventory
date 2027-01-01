@@ -13,7 +13,7 @@ export interface ScanOptions {
   patterns?: string[];
   /**
    * The runner whose tests are listed. Without it, the one the project uses: whose package a package.json in the root
-   * or below lists, whose config is there, or for node:test and Bun, run by a package.json script, else one a
+   * or below lists, whose config is there, or for node:test and Bun, used by a script or imported by a test file, else one a
    * package.json above the root lists. With none of them or
    * several, the scan throws a `TypeError` that names them.
    */
@@ -50,6 +50,8 @@ export interface ScanOptions {
 
 /** @inline */
 export interface DiscoverRunnersOptions {
+  /** Only consider configs and manifests, for callers that inspect imports separately. */
+  declaredOnly?: boolean;
   /** The project root. Defaults to the current directory. */
   root?: string;
   /** Glob patterns to leave out, in addition to `node_modules` and `.git`. */

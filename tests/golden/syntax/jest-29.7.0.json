@@ -47,6 +47,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "sharedHookWaits": [],
       "suiteCount": 6,
       "testCount": 20
     }

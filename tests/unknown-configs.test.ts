@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { auditWorkspace, diffWorkspaceGit, evaluateAuditFailOn, formatAuditText } from '../src/index.ts';
+import {
+  diffFindings,
+  evaluateDiffFailOn,
+  auditWorkspace,
+  diffWorkspaceGit,
+  evaluateAuditFailOn,
+  formatAuditText,
+} from '../src/index.ts';
 import { git, repository, runCli, write } from './git.ts';
 import { project } from './project.ts';
 
@@ -38,26 +45,67 @@ describe('a config the scan cannot read', SLOW, () => {
 
   it('covers the whole project when it is in the root, but not when it only sets something else', async () => {
     const files = { 'package.json': MANIFEST, 'tests/orders.test.ts': TEST, 'src/fees.test.ts': TEST };
-    const unknown = await auditWorkspace({ root: project({ ...files, 'vitest.config.ts': COMPUTED }) });
+    const unknown = await auditWorkspace({
+      root: project({
+        ...files,
+        'vitest.config.ts': COMPUTED,
+        'packages/desk/package.json': MANIFEST,
+        'packages/desk/vitest.config.ts': COMPUTED,
+        'packages/desk/tests/fills.test.ts': TEST,
+      }),
+    });
     expect(unknown.findings.uncollectedFiles).toEqual([]);
-    expect(unknown.findings.unknownFiles).toHaveLength(2);
+    expect(unknown.findings.unknownFiles).toHaveLength(3);
     const partly = READABLE.replace('test: {', 'test: { exclude: [process.env.SLOW_TESTS],');
     const known = await auditWorkspace({ root: project({ ...files, 'vitest.config.ts': partly }) });
     expect(known.findings.uncollectedFiles).toEqual([{ relativeFilePath: 'src/fees.test.ts' }]);
     expect(known.findings.unknownFiles).toEqual([]);
   });
 
-  it('is a finding in a diff only for files that ran before', async () => {
+  it('reports unresolved selection in separate packages independently', async () => {
+    const root = project({
+      'packages/web/package.json': MANIFEST,
+      'packages/web/vitest.config.ts': COMPUTED,
+      'packages/web/tests/orders.test.ts': TEST,
+      'packages/desk/package.json': MANIFEST,
+      'packages/desk/vitest.config.ts': COMPUTED,
+      'packages/desk/tests/quotes.test.ts': TEST,
+    });
+    expect((await auditWorkspace({ root })).findings.unknownFiles).toHaveLength(2);
+  });
+
+  it('warns on uncertain selection and gates it only when requested', async () => {
     const root = repository({ 'package.json': MANIFEST, 'vitest.config.ts': READABLE, 'tests/orders.test.ts': TEST });
     write(root, { 'vitest.config.ts': COMPUTED, 'tests/quotes.test.ts': TEST });
     const { diff } = await diffWorkspaceGit({ root, baseRef: 'HEAD' });
-    expect(diff.guardrails.map(({ kind, relativeFilePath, message }) => [kind, relativeFilePath, message])).toEqual([
-      [
-        'file-excluded',
-        'tests/orders.test.ts',
-        "Test file tests/orders.test.ts still exists on disk, but its runner configuration changed so that the scan can't tell whether it still runs.",
-      ],
-    ]);
+    expect(diffFindings(diff)).toEqual([]);
+    expect(diff.summary.removed).toBe(0);
+    expect(diff.diffs[0].changes).toEqual([]);
+    expect(diff.warnings.join(' ')).toContain('Selection unknown (vitest) for tests/orders.test.ts. vitest.config.ts');
+    expect(evaluateDiffFailOn(diff, 'any')).toEqual([]);
+    expect(evaluateDiffFailOn(diff, 'any,incomplete')).toEqual(['incomplete']);
+    git(root, 'add', '-A');
+    const normal = await runCli(['hook', 'git'], root);
+    expect(normal.code).toBe(0);
+    expect(normal.stderr).toContain('Selection unknown');
+    const strict = await runCli(['hook', 'git', '--fail-on', 'incomplete'], root);
+    expect(strict.code).toBe(1);
+    expect(strict.stderr).toContain('[incomplete]');
+    expect((await runCli(['diff', '--staged', '--git', 'HEAD', '--fail-on', 'incomplete'], root)).stderr).toContain(
+      '(incomplete)',
+    );
+    git(root, 'rm', '-q', 'tests/orders.test.ts');
+    const deleted = await diffWorkspaceGit({ root, baseRef: 'HEAD' });
+    expect(evaluateDiffFailOn(deleted.diff, 'removed')).toEqual(['removed']);
+    expect(evaluateDiffFailOn(deleted.diff, 'incomplete')).toEqual(['incomplete']);
+  });
+  it('groups the consequences of a proven exclusion while preserving gate filters', async () => {
+    const root = repository({ 'package.json': MANIFEST, 'vitest.config.ts': READABLE, 'tests/orders.test.ts': TEST });
+    write(root, { 'vitest.config.ts': READABLE.replace('.test.', '.spec.') });
+    const { diff } = await diffWorkspaceGit({ root, baseRef: 'HEAD' });
+    expect(diffFindings(diff)).toMatchObject([{ category: 'uncollected' }]);
+    expect(diffFindings(diff)[0].message).toContain('1 test affected');
+    expect(evaluateDiffFailOn(diff, 'any')).toEqual(['removed', 'uncollected', 'guardrails']);
   });
 });
 

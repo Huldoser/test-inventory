@@ -28,6 +28,22 @@ export type {
   WorkspaceDiff,
 } from './types.ts';
 
+export const SCAN_ERRORS =
+  'At least one scan has errors; missing tests may appear as additions or removals. Check its diagnostics.';
+
+function increasedWaits(before: Inventory, after: Inventory): InventoryDiff['sharedHookWaits'] {
+  const previous = new Map(before.files.map((file) => [file.relativeFilePath, file.sharedHookWaits]));
+  return after.files.flatMap((file) => {
+    const old = previous.get(file.relativeFilePath);
+    if (old === null || !file.sharedHookWaits) return [];
+    const byId = new Map(old?.map((hook) => [hook.id, hook]));
+    return file.sharedHookWaits.filter((hook) => {
+      const was = byId.get(hook.id);
+      return hook.ms > (was?.ms ?? 0) || (hook.hasNonLiteral && !was?.hasNonLiteral);
+    });
+  });
+}
+
 const KINDS: ChangeKind[] = [
   'added',
   'removed',
@@ -273,6 +289,7 @@ export function diffInventories(before: Inventory, after: Inventory): InventoryD
     hashesComparable,
     summary,
     changes,
+    sharedHookWaits: increasedWaits(before, after),
     clones: { before: clones(before), after: clones(after) },
     guardrails: diffInventoryGuardrails(before, after),
     warnings: [
@@ -282,7 +299,7 @@ export function diffInventories(before: Inventory, after: Inventory): InventoryD
           ]
         : []),
       ...([before, after].some((inventory) => inventory.diagnostics.some((diagnostic) => diagnostic.level === 'error'))
-        ? ['At least one scan has errors; missing tests may appear as additions or removals. Check its diagnostics.']
+        ? [SCAN_ERRORS]
         : []),
     ],
   };

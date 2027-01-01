@@ -230,6 +230,18 @@ apart from the agent's own commits.
 What a session started from is kept in `.git/test-inventory`, away from your index and objects, and removed after two
 weeks.
 
+## Explain one file
+
+Run `test-inventory explain tests/orders.test.ts` to see whether each detected runner selects that path.
+`--root` sets the project folder. `--ignore` and `--framework` may be repeated. `--format json` returns
+the same evidence as `explainFile()`. A path is literal, including brackets. The file must be inside the project.
+The result lists known settings, the config or Node script manifest when available, and a next step.
+`collected` means selected by the runner's static file rules. Runtime filters can still leave tests out.
+`excluded` and `unknown` may both have declarations. Reading the source alone cannot establish selection.
+`ignored` means the scanner skipped the path. A missing file or an undetected runner gets a separate explanation.
+
+The `fixed-waits` gate on `audit` and `diff` includes shared hooks once each. Per-test counts stay separate.
+
 ## Framework
 
 Without `--framework`, the scan takes the runner the project uses: the one whose package, `@playwright/test`, `vitest`,
@@ -237,7 +249,9 @@ Without `--framework`, the scan takes the runner the project uses: the one whose
 folder below it lists, or whose config file is there: `playwright.config.*`, `vitest.config.*`, `jest.config.*`,
 `.mocharc.*`, `spec/support/jasmine.*`, `jasmine.json`, `cypress.config.*`, `wdio.conf.*`, or a `jest` or `mocha` key in `package.json`;
 for node:test, a `package.json` script that runs `node --test`, or a `node.config.json`; for Bun, a script that runs
-`bun test`, or a `bunfig.toml` with a `[test]` table.
+`bun test`, or a `bunfig.toml` with a `[test]` table. Direct imports and CommonJS requires of `node:test` or
+`bun:test` in test paths also identify those runners, even with renamed bindings. The scan skips fixture, example
+and build folders for import discovery and ignores type-only imports. A runner's file rules still decide selection.
 A `vite.config.*` alone doesn't count, as Vite apps without Vitest have one, and `node_modules` is left out. Only when
 nothing is found there are the `package.json` files above the root read, as a monorepo may list its runner once at the
 top.

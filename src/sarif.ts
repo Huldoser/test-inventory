@@ -257,8 +257,22 @@ function sarifLog(version: string, rules: SarifRule[], results: SarifResult[]): 
   };
 }
 
+function sharedWaitResult(hook: AuditTestFinding, ruleId: string): SarifResult {
+  return {
+    ruleId,
+    level: 'note',
+    message: { text: `Shared ${hook.fullName} wait (${hook.detail})` },
+    locations: [
+      { physicalLocation: { artifactLocation: { uri: hook.relativeFilePath }, region: { startLine: hook.lineStart } } },
+    ],
+    partialFingerprints: { 'testInventoryId/v1': hook.id },
+  };
+}
+
 function scanResultsFor(inventory: Inventory): SarifResult[] {
-  const results: SarifResult[] = [];
+  const results = inventory.files.flatMap((file) =>
+    (file.sharedHookWaits ?? []).map((hook) => sharedWaitResult(hook, 'test-inventory/fixed-wait')),
+  );
   for (const test of inventory.tests) {
     if (test.isOnly) {
       results.push(
@@ -399,6 +413,7 @@ function auditResultsFor({ findings }: AuditReport): SarifResult[] {
       findings.ineffectiveAssertions,
       (count) => `Test has ${count} that cannot fail it`,
     ),
+    ...findings.fixedWaits.sharedHooks.map((hook) => sharedWaitResult(hook, 'test-inventory/fixed-wait')),
     ...resultsOf(
       'fixed-wait',
       'note',
@@ -632,9 +647,19 @@ function diffResultsFor(
  */
 export function formatDiffSarif(diff: InventoryDiff | WorkspaceDiff, options: DiffFindingsOptions = {}): SarifLog {
   const deleted = new Set(options.deletedFiles);
+  const excluded = new Set(
+    diff.guardrails.filter((item) => item.kind === 'file-excluded').map((item) => item.relativeFilePath),
+  );
   const forInventoryDiff = (entry: InventoryDiff) => {
     const unreplaced = unreplacedRemovals(entry, deleted);
-    return entry.changes.flatMap((change) => diffResultsFor(change, entry.hashesComparable, unreplaced));
+    return [
+      ...entry.sharedHookWaits.map((hook) => sharedWaitResult(hook, 'test-inventory/diff-fixed-wait')),
+      ...entry.changes.flatMap((change) =>
+        change.after === null && excluded.has(change.before.relativeFilePath)
+          ? []
+          : diffResultsFor(change, entry.hashesComparable, unreplaced),
+      ),
+    ];
   };
   const testResults = 'diffs' in diff ? diff.diffs.flatMap(forInventoryDiff) : forInventoryDiff(diff);
   const guardrailResults: SarifResult[] = diff.guardrails.map((item) => ({

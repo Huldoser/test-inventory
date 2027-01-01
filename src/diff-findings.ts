@@ -1,3 +1,4 @@
+import { SCAN_ERRORS } from './diff.ts';
 import { assertionsWeakened, isDisabled, isWholeValueAssertion, without } from './assertion-diff.ts';
 import type { GuardrailChange, InventoryDiff, TestChange, TestRecord, WorkspaceDiff } from './types.ts';
 
@@ -16,6 +17,7 @@ export type DiffFindingCategory =
   | 'empty'
   | 'no-assertions'
   | 'uncollected'
+  | 'incomplete'
   | 'guardrails';
 
 /** One change between two revisions that can hide a failure, as `diff --fail-on` counts it. */
@@ -205,6 +207,15 @@ function testFindings(diff: InventoryDiff, deleted: ReadonlySet<string>): DiffFi
       }
     }
   }
+  for (const { relativeFilePath, lineStart, fullName, detail } of diff.sharedHookWaits) {
+    findings.push({
+      category: 'fixed-waits',
+      relativeFilePath,
+      lineStart,
+      fullName,
+      message: `Shared hook has a new or longer fixed wait (${detail}).`,
+    });
+  }
   return findings;
 }
 
@@ -217,8 +228,38 @@ function guardrailFindings({ kind, relativeFilePath, lineStart, message }: Guard
  * The changes in a diff that can hide a failure, in the order the diff lists them, tests first. A removed test is one
  * only when no other test checks what it did.
  */
-export function diffFindings(diff: InventoryDiff | WorkspaceDiff, options: DiffFindingsOptions = {}): DiffFinding[] {
+export function gateFindings(diff: InventoryDiff | WorkspaceDiff, options: DiffFindingsOptions = {}): DiffFinding[] {
   const deleted = new Set(options.deletedFiles);
   const diffs = 'diffs' in diff ? diff.diffs : [diff];
   return [...diffs.flatMap((entry) => testFindings(entry, deleted)), ...diff.guardrails.flatMap(guardrailFindings)];
+}
+
+export function incompleteWarnings(diff: InventoryDiff | WorkspaceDiff): string[] {
+  const selection = diff.warnings.filter((warning) => warning.startsWith('Selection unknown ('));
+  return selection.length ? selection : diff.warnings.filter((warning) => warning === SCAN_ERRORS);
+}
+
+/** Lists one incident for each excluded file. All applicable gate categories remain selectable. */
+export function diffFindings(diff: InventoryDiff | WorkspaceDiff, options: DiffFindingsOptions = {}): DiffFinding[] {
+  const found = gateFindings(diff, options);
+  const excluded = new Set(found.filter((f) => f.category === 'uncollected').map((f) => f.relativeFilePath));
+  const counts = new Map<string, number>();
+  for (const f of found)
+    if (f.category === 'removed') counts.set(f.relativeFilePath, (counts.get(f.relativeFilePath) ?? 0) + 1);
+  return found
+    .filter(
+      (f) =>
+        !excluded.has(f.relativeFilePath) ||
+        !(
+          f.category === 'removed' ||
+          (f.category === 'guardrails' &&
+            diff.guardrails.some((item) => item.kind === 'file-excluded' && item.message === f.message))
+        ),
+    )
+    .map((f) => {
+      const count = counts.get(f.relativeFilePath);
+      return f.category === 'uncollected' && count
+        ? { ...f, message: `${f.message} ${plural(count, 'test')} affected.` }
+        : f;
+    });
 }

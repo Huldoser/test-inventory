@@ -195,6 +195,14 @@ function noFiles(
  * Throws a `TypeError` for invalid options. Problems with files and code are reported as diagnostics.
  */
 export async function scan(options: ScanOptions): Promise<Inventory> {
+  return scanProject(options);
+}
+
+/** Keep the full set of paths for runner discovery, but only parse the requested file for an explanation. */
+export async function scanProject(
+  options: ScanOptions,
+  target?: { file: string; placement?: Placement },
+): Promise<Inventory> {
   const checked = checkObject(options, 'options');
   const patterns = checked.patterns === undefined ? null : checkStrings(checked.patterns, 'options.patterns', true);
   const ignore = checkStrings(checked.ignore, 'options.ignore', false);
@@ -259,12 +267,14 @@ export async function scan(options: ScanOptions): Promise<Inventory> {
     },
   );
   const placements = new Map(found.files.map((file) => [file.absolutePath, runs.placementOf(file.absolutePath)]));
-  const files = patterns
-    ? found.files
-    : found.files.filter((file) => {
-        const placement = placements.get(file.absolutePath) as Placement;
-        return Boolean(placement.runs) || placement.candidate === true;
-      });
+  const files = target
+    ? found.files.filter((file) => file.relativeFilePath === target.file)
+    : patterns
+      ? found.files
+      : found.files.filter((file) => {
+          const placement = placements.get(file.absolutePath) as Placement;
+          return Boolean(placement.runs) || placement.candidate === true;
+        });
   // A setup project's files may be outside the patterns, or ignored for the scan, so they are looked for in its testDir.
   const setupDirs = new Set<string>();
   for (const { config, projects } of placements.values()) {
@@ -302,6 +312,7 @@ export async function scan(options: ScanOptions): Promise<Inventory> {
   for (const { absolutePath, relativeFilePath } of files) {
     signal?.throwIfAborted();
     const placement = placements.get(absolutePath) as Placement;
+    if (target) target.placement = placement;
     if (placement.config) configs.use(placement.config);
     const config = placement.config?.record.relativeFilePath ?? null;
     let code: string | ParsedFile;

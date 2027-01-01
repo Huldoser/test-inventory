@@ -348,6 +348,12 @@
         "totalSharedHookMs": {
           "type": "number"
         },
+        "sharedHooks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/AuditTestFinding"
+          }
+        },
         "tests": {
           "type": "array",
           "items": {
@@ -359,6 +365,7 @@
         "testCount",
         "totalPerTestMs",
         "totalSharedHookMs",
+        "sharedHooks",
         "tests"
       ],
       "description": "Summary of fixed-wait / hardcoded sleep calls across a workspace audit."

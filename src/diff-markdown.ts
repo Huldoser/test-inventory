@@ -39,6 +39,13 @@ function guardrailLines(guardrails: readonly GuardrailChange[]): string[] {
   return lines;
 }
 
+function sharedLines(diff: InventoryDiff): string[] {
+  return diff.sharedHookWaits.map(
+    (hook) =>
+      `\nShared wait increased at ${cell(hook.relativeFilePath)}:${hook.lineStart} (${cell(hook.fullName)}, ${hook.detail}).`,
+  );
+}
+
 /** A report ready to save as Markdown or use as the body of a pull request comment. */
 export function formatDiffMarkdown(diff: InventoryDiff | WorkspaceDiff): string {
   if ('diffs' in diff) {
@@ -49,12 +56,13 @@ export function formatDiffMarkdown(diff: InventoryDiff | WorkspaceDiff): string 
       ...guardrailLines(diff.guardrails),
     ];
     for (const entry of diff.diffs) {
-      if (entry.changes.length === 0) continue;
+      if (!entry.sharedHookWaits.length && entry.changes.length === 0) continue;
       lines.push(
         '',
         `## ${entry.framework}`,
         '',
         `${entry.summary.added} added, ${entry.summary.removed} removed, ${entry.summary.changed} changed, ${entry.summary.unchanged} unchanged.`,
+        ...sharedLines(entry),
         ...tableLines(entry.changes),
       );
     }
@@ -64,6 +72,7 @@ export function formatDiffMarkdown(diff: InventoryDiff | WorkspaceDiff): string 
     `Test inventory diff: ${diff.summary.added} added, ${diff.summary.removed} removed, ${diff.summary.changed} changed, ${diff.summary.unchanged} unchanged.`,
     ...diff.warnings.map((warning) => `\n${cell(warning)}`),
     ...guardrailLines(diff.guardrails),
+    ...sharedLines(diff),
     ...tableLines(diff.changes),
   ];
   return `${lines.join('\n')}\n`;

@@ -231,12 +231,24 @@ export interface FixedWaits {
   perTestMs: number;
   /** Resolved milliseconds in enclosing beforeAll, afterAll and aroundAll hooks, shared across tests. */
   sharedHookMs: number;
-  /** At least one recognized wait has an unresolved or missing duration. */
+  /** At least one per-test wait has an unresolved or missing duration. Shared hooks report their own dynamic waits. */
   hasNonLiteral: boolean;
   /** A wait occurs under a branch or loop, possibly in a helper called there. */
   hasVariableCount: boolean;
   /** Recursion or the helper traversal budget prevented following a call. */
   traversalLimited: boolean;
+}
+
+/** One shared hook with a fixed wait, at its declaration rather than at each child test. */
+export interface SharedHookWait {
+  framework: Framework;
+  id: Hash;
+  relativeFilePath: string;
+  lineStart: Position;
+  fullName: string;
+  detail: string;
+  ms: number;
+  hasNonLiteral: boolean;
 }
 
 /** A scanned file, also one that has no tests or could not be read. */
@@ -251,6 +263,8 @@ export interface FileRecord {
   config: string | null;
   /** Hooks at the top level of the file, which run around every test in it. */
   hooks: HookCounts;
+  /** File and suite hooks, each counted once. Null for older saved scans. */
+  sharedHookWaits: SharedHookWait[] | null;
   suiteCount: Count;
   testCount: Count;
 }
@@ -667,6 +681,8 @@ export interface InventoryDiff {
   /** Category counts overlap; changed counts matched tests, while unchanged counts matches with no changes. */
   summary: Record<ChangeKind | 'changed' | 'unchanged', number>;
   changes: TestChange[];
+  /** Shared hooks with new or increased waits. */
+  sharedHookWaits: SharedHookWait[];
   clones: { before: CloneGroup[]; after: CloneGroup[] };
   /** Config, test-script, workflow and uncollected-file guardrail changes detected between revisions. */
   guardrails: GuardrailChange[];
@@ -711,6 +727,7 @@ export interface AuditFixedWaits {
   testCount: Count;
   totalPerTestMs: number;
   totalSharedHookMs: number;
+  sharedHooks: AuditTestFinding[];
   tests: AuditTestFinding[];
 }
 

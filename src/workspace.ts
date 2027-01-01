@@ -100,7 +100,7 @@ function reconcileWorkspace(inventories: Inventory[]): Inventory[] {
 }
 
 /**
- * Discovers the test runners used under `root` from `package.json` manifests and runner configs, in canonical order.
+ * Discovers the test runners used under `root` from `package.json` manifests, runner configs and built-in test imports, in canonical order.
  * Returns `[]` when no supported runner is found.
  *
  * Throws a `TypeError` for invalid options.
@@ -109,7 +109,7 @@ export function discoverRunners(options: DiscoverRunnersOptions = {}): Framework
   const checked = checkObject(options, 'options');
   const ignore = checkStrings(checked.ignore, 'options.ignore', false);
   const root = resolveRoot(checked.root);
-  return detectFrameworks(root, ignore);
+  return detectFrameworks(root, ignore, checkFlag(checked.declaredOnly, 'options.declaredOnly'));
 }
 
 /**

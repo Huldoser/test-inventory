@@ -422,6 +422,20 @@
           "$ref": "#/definitions/HookCounts",
           "description": "Hooks at the top level of the file, which run around every test in it."
         },
+        "sharedHookWaits": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/SharedHookWait"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "File and suite hooks, each counted once. Null for older saved scans."
+        },
         "suiteCount": {
           "type": "integer",
           "minimum": 0
@@ -436,6 +450,7 @@
         "fileName",
         "config",
         "hooks",
+        "sharedHookWaits",
         "suiteCount",
         "testCount"
       ],
@@ -480,6 +495,48 @@
         "aroundAll"
       ],
       "description": "How many hooks of each kind are registered, including by helper functions called there."
+    },
+    "SharedHookWait": {
+      "type": "object",
+      "properties": {
+        "framework": {
+          "$ref": "#/definitions/Framework"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$"
+        },
+        "relativeFilePath": {
+          "type": "string"
+        },
+        "lineStart": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "fullName": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "ms": {
+          "type": "number"
+        },
+        "hasNonLiteral": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "framework",
+        "id",
+        "relativeFilePath",
+        "lineStart",
+        "fullName",
+        "detail",
+        "ms",
+        "hasNonLiteral"
+      ],
+      "description": "One shared hook with a fixed wait, at its declaration rather than at each child test."
     },
     "SuiteRecord": {
       "type": "object",
@@ -1453,7 +1510,7 @@
         },
         "hasNonLiteral": {
           "type": "boolean",
-          "description": "At least one recognized wait has an unresolved or missing duration."
+          "description": "At least one per-test wait has an unresolved or missing duration. Shared hooks report their own dynamic waits."
         },
         "hasVariableCount": {
           "type": "boolean",

@@ -152,6 +152,11 @@ the file around it.
 | `isInFunction`                                                                  | boolean                        | Declared inside a plain function. A function called from the file or a describe has its tests recorded at each call; one the scan can't place gets a `test-in-function` warning.                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `projects`                                                                      | string[] or null               | The names of the projects that run the test, of the config its file uses: those whose files include it, less those whose Playwright `grep` or `grepInvert` leaves its title out, and from Playwright 1.64 those with `default: false` that no running project lists in `dependencies` or `teardown`. `[]` when no project runs it; `null` without a config, or when the scan can't tell, as for a dynamic title under a `grep`. See [configs](#configs).                                                                                                                                                                                 |
 
+Each file's `sharedHookWaits` lists its file and suite hooks with sleeps once each. The hook's `fullName`,
+`lineStart` and `detail` identify the declaration and duration. The `ms` count includes literal waits.
+`hasNonLiteral` flags dynamic waits in that hook, separately from the per-test flag. Older saved inventories
+use `null` for this list. The audit lists shared locations in `fixedWaits.sharedHooks`, separately from `tests`.
+
 Across all 9 runners, `fixedWaits.perTestMs` sums resolved non-negative durations in the test body and its enclosing
 beforeEach, afterEach and aroundEach hooks; `sharedHookMs` sums beforeAll, afterAll and aroundAll hooks separately.
 Recognized calls are Playwright `page.waitForTimeout(ms)`, Cypress `cy.wait(ms)` (excluding network alias waits such as
@@ -172,7 +177,7 @@ dispatch, arbitrary callbacks and installed helpers can contain additional waits
 
 ::: details TypeScript
 
-<!-- types: TestRecord, FixedWaits, TestState, StateSource, Annotation, Step, MetaValue -->
+<!-- types: TestRecord, SharedHookWait, FixedWaits, TestState, StateSource, Annotation, Step, MetaValue -->
 
 :::
 

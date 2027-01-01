@@ -25,6 +25,7 @@ import {
   type WorkspaceOutput,
 } from './json.ts';
 import { OptionsError, toPosixPath } from './options.ts';
+import { explainFile, formatExplanation } from './explain.ts';
 import { scan } from './scan.ts';
 import type { Framework, Inventory, TestRecord, TestState, WorkspaceInventory } from './types.ts';
 import { toolVersion } from './version.ts';
@@ -48,6 +49,7 @@ export interface Io {
 }
 
 export const HELP = `Usage: test-inventory [glob...] [options]
+       test-inventory explain <file> [--framework <name>] [--root <dir>] [--ignore <glob>] [--format text|json]
        test-inventory audit [glob...] [--format text|json|sarif] [--fail-on <rules>] [--output file]
        test-inventory diff old.json new.json [--format json|markdown|sarif] [--fail-on <rules>] [--pretty] [--output file]
        test-inventory diff --git <baseRef> [headRef | --staged] [--all] [scan options] [--format json|markdown|sarif] [--fail-on <rules>]
@@ -212,6 +214,7 @@ async function runDiff(argv: string[], io: Io): Promise<number> {
        test-inventory diff --git <baseRef> [headRef | --staged] [--all] [--pattern <glob>] [--framework <name>] [--root <dir>] [--format json|markdown|sarif] [--fail-on <rules>] [--pretty] [--output file]
 
 Compares complete JSON inventories (single-runner or --all workspace scans), or scans git revisions directly with --git (comparing <baseRef> against the working tree, the staged files with --staged, or [headRef]).
+Use --fail-on any for regressions. Add incomplete to block comparisons with scan errors or uncertain file selection.
 `,
     );
     return FINISHED;
@@ -579,8 +582,44 @@ Run by the hooks that init-hooks installs. For an agent, compares the working co
   }
 }
 
+async function runExplain(argv: string[], io: Io): Promise<number> {
+  try {
+    const { values, positionals } = parseArgs({
+      args: argv,
+      allowPositionals: true,
+      options: {
+        root: { type: 'string' },
+        framework: { type: 'string', multiple: true },
+        ignore: { type: 'string', multiple: true },
+        format: { type: 'string', default: 'text' },
+        help: { type: 'boolean', short: 'h' },
+      },
+    });
+    if (values.help) {
+      await writeTo(
+        io.stdout,
+        'Usage: test-inventory explain <file> [--root <dir>] [--framework <name>] [--ignore <glob>] [--format text|json]\n',
+      );
+      return FINISHED;
+    }
+    if (positionals.length !== 1 || !['text', 'json'].includes(values.format))
+      throw new OptionsError('Pass one file and use --format text or json.');
+    const result = await explainFile(positionals[0], {
+      root: path.resolve(io.cwd, values.root ?? '.'),
+      frameworks: values.framework as Framework[] | undefined,
+      ignore: values.ignore,
+    });
+    await writeTo(io.stdout, values.format === 'json' ? JSON.stringify(result) + '\n' : formatExplanation(result));
+    return FINISHED;
+  } catch (error) {
+    io.stderr.write(`test-inventory explain: ${(error as Error).message}\n`);
+    return FAILED;
+  }
+}
+
 /** Runs the command line with the given arguments and streams. Resolves to the exit code. */
 export async function run(argv: string[], io: Io): Promise<number> {
+  if (argv[0] === 'explain') return runExplain(argv.slice(1), io);
   if (argv[0] === 'diff') return runDiff(argv.slice(1), io);
   if (argv[0] === 'audit') return runAudit(argv.slice(1), io);
   if (argv[0] === 'init-hooks') return runInitHooks(argv.slice(1), io);

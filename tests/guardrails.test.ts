@@ -24,6 +24,39 @@ describe('coverage thresholds', () => {
   const config = (from: string, to: string, file = 'vitest.config.ts') => messages({ [file]: from }, { [file]: to });
   const vitest = (thresholds: string) => `export default { test: { coverage: { thresholds: ${thresholds} } } };\n`;
 
+  it('compares percentages and uncovered counts only with the same unit', () => {
+    const threshold = (value: number) => vitest(`{lines: ${value}}`);
+    expect(config(threshold(80), threshold(-5))).toEqual([]);
+    expect(config(threshold(-5), threshold(-10))).toEqual([
+      'Lowered lines coverage threshold from 5 uncovered to 10 uncovered in vitest.config.ts.',
+    ]);
+    expect(config(threshold(-10), threshold(-5))).toEqual([]);
+  });
+  it('compares explicit enabled Bun ratios with text reporting', () => {
+    const bun = (threshold: string) => `[test]\ncoverage = true\ncoverageThreshold = ${threshold} # orders\n`;
+    const change = (before: string, after: string) => config(before, after, 'bunfig.toml');
+    expect(change(bun('0.9'), bun('0.7'))).toEqual([
+      'Lowered overall coverage threshold from 90% to 70% in bunfig.toml.',
+    ]);
+    expect(
+      change(bun('{lines=0.9,functions=0.8,statements=1}'), bun('{lines=0.7,functions=0.81,statements=0}')),
+    ).toEqual(['Lowered lines coverage threshold from 90% to 70% in bunfig.toml.']);
+    for (const after of [
+      bun('1'),
+      bun('0.7') + 'coverageReporter = ["lcov"]',
+      bun('0.7') + 'coverageReporter = "lcov"',
+      bun('0.7').replace('true', 'false'),
+      '[test]',
+      '',
+      bun('{'),
+      bun('2'),
+      bun('"0.5"'),
+      bun('0.7').replace('coverageThreshold', 'retry'),
+    ])
+      expect(change(bun('0.9'), after)).toEqual([]);
+    expect(change(bun('0.9'), bun('0.7') + 'coverageReporter = ["lcov","text"]')).toHaveLength(1);
+  });
+
   it('are compared for each glob, so that a higher one elsewhere hides nothing', () => {
     expect(
       config(
