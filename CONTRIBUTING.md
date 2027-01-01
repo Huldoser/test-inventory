@@ -188,6 +188,11 @@ The range of a dependency decides what `npm update` may install, and `tests/depe
 `typescript` stays on 6.0: typescript-eslint, TypeDoc and ts-json-schema-generator use the TypeScript 6 API, which
 TypeScript 7 does not have.
 
+ts-json-schema-generator 2.10.0 uses `globSync` to find the schema entry file. Its override selects glob 15 because
+glob 14 has no fix for [GHSA-w4g8-mp59-hhc3](https://github.com/advisories/GHSA-w4g8-mp59-hhc3).
+The generator's 3.0 release drops glob and requires TypeScript 7.1. When upgrading the generator, remove the
+override and check all five schemas with `tests/schema.test.ts`.
+
 TypeDoc 0.28.20 depends on minimatch 10, which is affected by
 [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249). Its override selects minimatch 11, the
 version the scan depends on to match Mocha's globs.
