@@ -14,7 +14,7 @@ For installation, read [AI agents](https://huldoser.github.io/test-inventory/gui
 
 | Goal                                  | CLI                                                | Library                                 | MCP                |
 | ------------------------------------- | -------------------------------------------------- | --------------------------------------- | ------------------ |
-| Audit workspace health & uncollected  | `test-inventory audit`                             | `auditWorkspace()`                      | `test_summary`     |
+| Audit workspace health & uncollected  | `test-inventory audit`                             | `auditWorkspace()`                      | `audit_tests`      |
 | Count tests (single or multi-runner)  | Scan (`--all`) and inspect `summary`               | `scan()`, `scanWorkspace()`             | `test_summary`     |
 | Locate matching tests                 | `--state`, `--tag`, `--grep`, `--only`, `--fields` | `filterInventory()`, `pickTestFields()` | `find_tests`       |
 | Inspect known ids                     | Read records from the saved inventory              | Find records in `inventory.tests`       | `get_tests`        |

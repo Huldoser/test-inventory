@@ -7,7 +7,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { diffInventories, diffWorkspace, type InventoryDiff, type WorkspaceDiff } from './diff.ts';
 import { gitEnvironment, ignoredGlobs, LIST_IGNORED } from './git.ts';
-import { diffTreeGuardrails } from './guardrails.ts';
+import { diffTreeGuardrails, selectionProblem } from './guardrails.ts';
 import {
   checkFlag,
   checkObject,
@@ -306,6 +306,39 @@ async function deletedFiles({ realRoot, before, after, deletedIn, signal, env }:
     .sort();
 }
 
+// A missing match is evidence of removal only if the file disappeared or its selection is known.
+// Work runner by runner so an unreadable config cannot mask a regression in another suite.
+function reconcileSelection(
+  diff: InventoryDiff | WorkspaceDiff,
+  after: Inventory | WorkspaceInventory,
+  root: string,
+): void {
+  const inventories = 'inventories' in after ? after.inventories : [after];
+  for (const entry of 'diffs' in diff ? diff.diffs : [diff]) {
+    const inventory = inventories.find((item) => item.framework === entry.framework);
+    if (!inventory) continue;
+    const problem = selectionProblem(inventory, root);
+    const scanned = new Set(inventory.files.map((file) => file.relativeFilePath));
+    const uncertain = new Map<string, string>();
+    entry.changes = entry.changes.filter((change) => {
+      if (change.after !== null) return true;
+      const file = change.before.relativeFilePath;
+      const diagnostic = problem(file);
+      if (!diagnostic || scanned.has(file) || !existsSync(path.join(root, file))) return true;
+      uncertain.set(file, `${diagnostic.relativeFilePath}: ${diagnostic.message}`);
+      entry.summary.removed--;
+      if (entry !== diff) diff.summary.removed--;
+      return false;
+    });
+    if (uncertain.size) {
+      const files = [...uncertain.keys()].sort().join(', ');
+      const warning = `Selection unknown (${entry.framework}) for ${files}. ${[...new Set(uncertain.values())].join(' ')} Use test-inventory explain on an affected file.`;
+      entry.warnings.push(warning);
+      if (entry !== diff) diff.warnings.push(warning);
+    }
+  }
+}
+
 /** Scans both revisions the same way and compares them, guardrails outside the tests included. */
 async function compare<S extends Inventory | WorkspaceInventory, D extends InventoryDiff | WorkspaceDiff>(
   revisions: Revisions,
@@ -320,6 +353,7 @@ async function compare<S extends Inventory | WorkspaceInventory, D extends Inven
     const against = async (afterRoot: string, ignored: string[]) => {
       const after = await scanAt(afterRoot, ignored);
       const found = diffOf(before, after);
+      reconcileSelection(found, after, afterRoot);
       return {
         ...found,
         guardrails: diffTreeGuardrails(beforeRoot, afterRoot, before, after, ignored, found.guardrails),

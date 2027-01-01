@@ -227,6 +227,7 @@ interface Callee {
 }
 
 export interface Extraction {
+  sharedWaits: { name: string; lineStart: number; scope: Scope; waits: FixedWaits }[];
   /** Line where an uncaught exception stopped Jasmine loading this spec file. */
   registrationStoppedAt?: number;
   unknownRegistration: boolean;
@@ -663,6 +664,7 @@ function noWaits(): FixedWaits {
 }
 
 class Walker {
+  private readonly sharedWaits: Extraction['sharedWaits'] = [];
   private readonly scopes: Node[] = [];
   private readonly parents: Node[] = [];
   private readonly fileScope: Scope;
@@ -798,6 +800,7 @@ class Walker {
       tests: this.tests,
       problems: [...this.main.adapter.problems, ...this.problems],
       hooks: this.fileScope.hooks,
+      sharedWaits: this.sharedWaits,
       usesGlobals: this.main.adapter.usesGlobals,
       unknownRegistration: this.unknownRegistration,
       fileTags: this.main.adapter.fileTags.map((name, index) => ({
@@ -1753,14 +1756,17 @@ class Walker {
         // A function with a name registers its hooks where it is called, not where it is written.
         if (!context.hookScope && context.declaredIn === null) {
           context.scope.hooks[api.name] += 1;
-          this.countWaits(
-            call,
-            api.fn,
-            context.scope.fixedWaits,
-            !EACH_HOOKS.has(api.name),
-            context.isInCondition || context.isInLoop,
-          );
-          if (EACH_HOOKS.has(api.name)) context.scope.hookFixtures.push(...api.fixtures);
+          const shared = !EACH_HOOKS.has(api.name);
+          const total = context.scope.fixedWaits;
+          const waits = shared ? noWaits() : total;
+          this.countWaits(call, api.fn, waits, shared, context.isInCondition || context.isInLoop);
+          if (shared) {
+            total.sharedHookMs += waits.sharedHookMs;
+            total.hasVariableCount ||= waits.hasVariableCount;
+            total.traversalLimited ||= waits.traversalLimited;
+            if (waits.sharedHookMs > 0 || waits.hasNonLiteral)
+              this.sharedWaits.push({ name: api.name, lineStart: this.lineOf(call), scope: context.scope, waits });
+          } else context.scope.hookFixtures.push(...api.fixtures);
           context.scope.setupFixtures.push(...api.fixtures);
           context.scope.takesAllFixtures ||= api.takesAllFixtures;
         }

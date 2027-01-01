@@ -365,6 +365,7 @@ export function fileRecord(
     fileName: relativeFilePath.slice(relativeFilePath.lastIndexOf('/') + 1),
     config: null,
     hooks,
+    sharedHookWaits: [],
     suiteCount: records.suites.length,
     testCount: records.tests.length,
   };
@@ -482,8 +483,23 @@ class RecordBuilder {
     const diagnostics = this.diagnostics.sort(
       (a, b) => Number(a.lineStart) - Number(b.lineStart) || Number(a.columnStart) - Number(b.columnStart),
     );
+    const file = fileRecord(this.options.relativeFilePath, extraction.hooks, { suites, tests });
+    file.sharedHookWaits = extraction.sharedWaits.map(({ name, lineStart, scope, waits }) => {
+      const ms = waits.sharedHookMs;
+      const hasNonLiteral = waits.hasNonLiteral;
+      return {
+        framework: this.options.framework,
+        id: this.id(['shared', this.suiteIds.get(scope), name]),
+        relativeFilePath: this.options.relativeFilePath,
+        lineStart,
+        fullName: name,
+        ms,
+        hasNonLiteral,
+        detail: [ms > 0 ? `${ms}ms` : '', hasNonLiteral ? 'dynamic wait' : ''].filter(Boolean).join(' + '),
+      };
+    });
     return {
-      file: fileRecord(this.options.relativeFilePath, extraction.hooks, { suites, tests }),
+      file,
       suites,
       tests,
       diagnostics,

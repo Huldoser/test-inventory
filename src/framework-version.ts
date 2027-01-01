@@ -1,5 +1,8 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import type { Node } from 'oxc-parser';
+import { childNodes } from './ast.ts';
+import { parseFile } from './parse.ts';
 import { globSync } from 'tinyglobby';
 import { nodeTestCommands } from './node-scripts.ts';
 import { majorMinor, OptionsError } from './options.ts';
@@ -332,12 +335,57 @@ export function declares(manifest: string, framework: Framework): boolean {
   );
 }
 
+const SOURCE_EXTENSION = '{js,ts,jsx,tsx,mjs,mts,cjs,cts}';
+const BUILTIN_FILES = ['**/test/**/*', '**/test', '**/test-*', '**/*{.test,.spec,-test,_test,_spec}'].map(
+  (name) => `${name}.${SOURCE_EXTENSION}`,
+);
+const IGNORE_IMPORTS =
+  /(?:^|\/)(?:vendor|dist|build|out|coverage|\.next|\.nuxt|\.svelte-kit|\.turbo|fixtures|__fixtures__|examples|templates|__mocks__|benchmarks)\//;
+
+/** Only parse plausible test sources that actually mention a built-in test module. */
+function importedRunners(root: string, files: string[], found: Framework[]): void {
+  const record = (value: unknown) => {
+    if (value === 'node:test' || value === 'bun:test') {
+      const runner = value === 'node:test' ? 'node' : 'bun';
+      if (!found.includes(runner)) found.push(runner);
+    }
+  };
+  function visit(node: Node): void {
+    if (
+      node.type === 'ImportDeclaration' &&
+      node.importKind !== 'type' &&
+      (!node.specifiers.length || node.specifiers.some((s) => s.type !== 'ImportSpecifier' || s.importKind !== 'type'))
+    )
+      record(node.source.value);
+    if (
+      node.type === 'CallExpression' &&
+      node.callee.type === 'Identifier' &&
+      node.callee.name === 'require' &&
+      node.arguments[0]?.type === 'Literal'
+    )
+      record(node.arguments[0].value);
+    for (const child of childNodes(node)) visit(child);
+  }
+  for (const file of files) {
+    if (found.includes('node') && found.includes('bun')) break;
+    if (
+      IGNORE_IMPORTS.test(file) ||
+      !/(?:^|\/)test\/|(?:^|\/)test(?:-.*)?\.[cm]?[jt]sx?$|[._-](?:test|spec)\.[cm]?[jt]sx?$/.test(file)
+    )
+      continue;
+    const code = readText(path.join(root, file));
+    if (!code || !/(node|bun):test/.test(code)) continue;
+    const parsed = parseFile(file, code);
+    if (!parsed.error) visit(parsed.program);
+  }
+}
+
 /**
  * All runners a project uses: those whose package a package.json in the root or a folder below it, outside `ignore`,
- * lists, or whose config is there. Only when none is found there do the package.json files above the root count, as a
+ * lists, or whose config is there, plus Node and Bun test imports. Without a manifest or config below, a
  * monorepo may declare its runner once at its top.
  */
-export function detectFrameworks(root: string, ignore: readonly string[]): Framework[] {
+export function detectFrameworks(root: string, ignore: readonly string[], declaredOnly = false): Framework[] {
   const below = globSync(
     [
       '**/package.json',
@@ -352,9 +400,11 @@ export function detectFrameworks(root: string, ignore: readonly string[]): Frame
       '**/cypress.json',
       '**/node.config.json',
       '**/bunfig.toml',
+      ...(declaredOnly ? [] : BUILTIN_FILES),
     ],
     {
       cwd: root,
+      followSymbolicLinks: false,
       ignore: ['**/node_modules/**', '**/.git/**', ...ignore],
     },
   );
@@ -368,8 +418,9 @@ export function detectFrameworks(root: string, ignore: readonly string[]): Frame
       below.some((file) => isConfig(root, file, framework)) ||
       manifests.some((manifest) => declares(manifest, framework)),
   );
-  if (found.length > 0) return found;
-  return all.filter((framework) => above.some((manifest) => declares(manifest, framework)));
+  if (!found.length) found.push(...all.filter((framework) => above.some((manifest) => declares(manifest, framework))));
+  if (!declaredOnly) importedRunners(root, below, found);
+  return all.filter((framework) => found.includes(framework));
 }
 
 /**

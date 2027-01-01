@@ -55,6 +55,14 @@ function matches(value: unknown, rule: Schema): boolean {
 /** Validates a saved scan before a diff reads its records; projected records and JSON Lines are not full scans. */
 export function checkInventory(value: unknown, name: string): Inventory {
   // Fill fields added within v1 without modifying the caller's saved scan.
+  if (value && typeof value === 'object' && 'files' in value && Array.isArray(value.files)) {
+    value = {
+      ...value,
+      files: value.files.map((file: unknown) =>
+        file && typeof file === 'object' ? { sharedHookWaits: null, ...file } : file,
+      ),
+    };
+  }
   if (value && typeof value === 'object' && 'tests' in value && Array.isArray(value.tests)) {
     value = {
       ...value,

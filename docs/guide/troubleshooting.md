@@ -10,7 +10,8 @@ code alone does not establish completeness. The [diagnostic reference](/referenc
 ## No files or tests were found
 
 1. Run from the project root, or pass its folder with `--root`.
-2. Check the runner with `--framework`. Its name is `node` for node:test and `bun` for Bun.
+2. Run `test-inventory explain tests/orders.test.ts` with the path of a missing file to inspect its selection rules.
+   Check the runner with `--framework`. Its name is `node` for node:test and `bun` for Bun.
 3. Try an explicit, quoted glob for files that exist in the project:
 
    ```sh

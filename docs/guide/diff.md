@@ -93,12 +93,12 @@ such as empty callbacks share a hash too. These groups are candidates to inspect
 
 `guardrails` lists config, test-script, workflow and uncollected-file guardrail changes detected between the two
 revisions (`file-excluded`, `script-weakened`, `coverage-lowered`, `forbid-only-disabled`, and `workflow-weakened`).
-When `--git` scans git trees directly, it inspects candidate test files on disk, `package.json` test scripts, Vitest/Jest
+When `--git` scans git trees directly, it inspects candidate test files on disk, `package.json` test scripts, Vitest, Jest and Bun
 coverage thresholds, `forbidOnly` settings and `.github/workflows/*.yml` files so tests quietly hidden via config or
 script edits are surfaced alongside test-record diffs.
 
-- Coverage thresholds are compared for each scope: global ones, those of a glob, and a Vitest `100: true`. One that is
-  removed, or becomes a value the scan can't read, counts as lowered. In `package.json`, only the `jest`, `c8` and `nyc`
+- Coverage thresholds are compared for each scope: global ones, those of a glob, and a Vitest `100: true`. Removing a known
+  threshold counts as lowering it when the new settings can be read. Bun needs explicit values on both sides. In `package.json`, only the `jest`, `c8` and `nyc`
   keys are read.
 - A workflow is weaker when it has fewer steps that run tests, unless another workflow gained them, when a job or a step
   is switched off with `if: false`, or when a job or a test step gets `continue-on-error: true`.
@@ -106,7 +106,7 @@ script edits are surfaced alongside test-record diffs.
 
 ## Findings that can hide a failure
 
-`--fail-on` takes these categories, separated by commas, or `any` for all of them. `parseDiffFailOn()` reads such a
+`--fail-on` takes these categories, separated by commas, or `any` for all except `incomplete`. `parseDiffFailOn()` reads such a
 list the same way in the [library](/guide/library#auditworkspace-and-inithooks):
 
 | Category              | What it finds                                                                                               |
@@ -125,6 +125,18 @@ list the same way in the [library](/guide/library#auditworkspace-and-inithooks):
 | `no-assertions`       | A new test without assertions.                                                                              |
 | `uncollected`         | A test file no runner config collects any more.                                                             |
 | `guardrails`          | Every entry of `guardrails`, uncollected files included.                                                    |
+| `incomplete`          | A scan error or uncertainty about a previously selected file. Select explicitly, even with `any`.           |
+
+**Migrating Git checks.** When a config becomes unreadable and the file still exists, the Git comparison
+warns about uncertain selection. The default Git hook prints this warning and lets the commit proceed unless
+it finds a regression. To block incomplete comparisons, add `incomplete` to your `--fail-on` list, for example
+`--fail-on any,incomplete`. A proven file exclusion appears once in `diffFindings()`. The `removed`,
+`uncollected` and `guardrails` gates still apply independently. Use `test-inventory explain <file>` to inspect selection.
+
+Jest and Vitest negative thresholds count allowed uncovered items. Only comparisons in the same unit can
+show a decrease. In `bunfig.toml` the comparison checks explicit enabled coverage with text reporting,
+using scalar ratios or inline `lines` and `functions` ratios. It skips LCOV-only settings and statements.
+New or increased shared waits appear once per hook in `sharedHookWaits`, including in SARIF.
 
 A removed test isn't a finding when:
 

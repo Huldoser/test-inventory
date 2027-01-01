@@ -8,7 +8,7 @@ import { normalizePattern } from './files.ts';
 import { toPosixPath } from './options.ts';
 import { parseFile } from './parse.ts';
 import { parseJsonc } from './resolve.ts';
-import type { Framework, GuardrailChange, GuardrailKind, Inventory, WorkspaceInventory } from './types.ts';
+import type { Diagnostic, Framework, GuardrailChange, GuardrailKind, Inventory, WorkspaceInventory } from './types.ts';
 import { workflowTests, type WorkflowTests } from './workflow-configs.ts';
 
 const CANDIDATE_TEST_FILE = /\.(?:test|spec|cy|e2e)\.[cm]?[jt]sx?$/i;
@@ -38,6 +38,7 @@ const TEST_CALL_NAMES = new Set(['test', 'it', 'describe', 'suite']);
 /** Calls on those names that declare no test, as in a file of fixtures. */
 const NO_TEST = new Set(['extend', 'use', 'beforeEach', 'afterEach', 'beforeAll', 'afterAll', 'step', 'info']);
 const RUNNER_CONFIG_FILES = [
+  'bunfig.toml',
   'vitest.config.ts',
   'vitest.config.mts',
   'vitest.config.cts',
@@ -101,18 +102,28 @@ export function unknownSelection(
   scanned: Inventory | WorkspaceInventory,
   root: string,
 ): (relativeFilePath: string) => boolean {
-  const packages = new Set<string>();
+  const source = selectionProblem(scanned, root);
+  return (file) => source(file) !== undefined;
+}
+
+export function selectionProblem(
+  scanned: Inventory | WorkspaceInventory,
+  root: string,
+): (file: string) => Diagnostic | undefined {
+  const packages = new Map<string, Diagnostic>();
   for (const inventory of 'inventories' in scanned ? scanned.inventories : [scanned]) {
-    for (const { code, message, relativeFilePath } of inventory.diagnostics) {
+    for (const diagnostic of inventory.diagnostics) {
+      const { code, message, relativeFilePath } = diagnostic;
       if (code !== 'config-value-unknown') continue;
       if (!message.includes(UNKNOWN_FILES) && !message.includes(MISSING_TESTS)) continue;
       let folder = path.posix.dirname(relativeFilePath);
       while (folder !== '.' && !existsSync(path.join(root, folder, 'package.json')))
         folder = path.posix.dirname(folder);
-      packages.add(folder);
+      packages.set(folder, diagnostic);
     }
   }
-  return (file) => [...packages].some((folder) => folder === '.' || file.startsWith(`${folder}/`));
+  const folders = [...packages.keys()].sort((a, b) => b.length - a.length);
+  return (file) => packages.get(folders.find((folder) => folder === '.' || file.startsWith(`${folder}/`)) ?? '');
 }
 
 /**
@@ -336,6 +347,10 @@ function diffManifestScripts(beforeRoot: string, afterRoot: string): GuardrailCh
   return changes;
 }
 
+function thresholdLabel(value: number): string {
+  return value < 0 ? `${-value} uncovered` : `${value}%`;
+}
+
 function diffRunnerConfigs(beforeRoot: string, afterRoot: string): GuardrailChange[] {
   const changes: GuardrailChange[] = [];
   const candidates = collectNestedFiles(beforeRoot, afterRoot, RUNNER_CONFIG_SET);
@@ -356,14 +371,14 @@ function diffRunnerConfigs(beforeRoot: string, afterRoot: string): GuardrailChan
           kind: 'coverage-lowered',
           relativeFilePath: rel,
           lineStart: lineOfSubstring(afterText, 'coverage'),
-          message: `Removed ${metric} coverage threshold${files} (was ${value}%) in ${rel}.`,
+          message: `Removed ${metric} coverage threshold${files} (was ${thresholdLabel(value)}) in ${rel}.`,
         });
-      } else if (next.value < value) {
+      } else if (next.value < value && next.value < 0 === value < 0) {
         changes.push({
           kind: 'coverage-lowered',
           relativeFilePath: rel,
           lineStart: next.lineStart,
-          message: `Lowered ${metric} coverage threshold${files} from ${value}% to ${next.value}% in ${rel}.`,
+          message: `Lowered ${metric} coverage threshold${files} from ${thresholdLabel(value)} to ${thresholdLabel(next.value)} in ${rel}.`,
         });
       }
     }
@@ -464,9 +479,8 @@ export function diffTreeGuardrails(
   for (const file of afterCandidates) {
     if (afterCollected.has(file)) continue;
     if (beforeCollected.has(file)) {
-      const message = mayRun(file)
-        ? `Test file ${file} still exists on disk, but its runner configuration changed so that the scan can't tell whether it still runs.`
-        : `Test file ${file} still exists on disk, but is no longer collected by any runner configuration.`;
+      if (mayRun(file)) continue;
+      const message = `Test file ${file} still exists on disk, but is no longer collected by any runner configuration.`;
       push('file-excluded', file, 1, message);
     } else if (!beforeCandidates.has(file) && !mayRun(file)) {
       push('file-excluded', file, 1, `New test file ${file} on disk is not collected by any runner configuration.`);

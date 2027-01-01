@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseDiffFailOn } from './audit.ts';
-import { diffFindings, type DiffFinding } from './diff-findings.ts';
+import { gateFindings, incompleteWarnings, type DiffFinding } from './diff-findings.ts';
 import { diffWorkspaceRevisions, locateInGit, runGit, shouldMaterializePath, type Revisions } from './git-diff.ts';
 import { gitEnvironment } from './git.ts';
 import type { HookTarget } from './hooks.ts';
@@ -192,10 +192,15 @@ function keyOf({ category, relativeFilePath, fullName, message }: DiffFinding): 
 }
 
 /** The findings of the chosen categories, a file's exclusion standing for the tests it takes with it. */
-async function findingsOf(revisions: Revisions, failOn: string): Promise<DiffFinding[]> {
+async function findingsOf(revisions: Revisions, failOn: string, warnings: string[] = []): Promise<DiffFinding[]> {
   const categories = parseDiffFailOn(failOn);
   const { diff, deletedFiles } = await diffWorkspaceRevisions(revisions, {});
-  const found = diffFindings(diff, { deletedFiles }).filter((finding) => categories.has(finding.category));
+  const found = gateFindings(diff, { deletedFiles }).filter((finding) => categories.has(finding.category));
+  for (const message of incompleteWarnings(diff)) {
+    if (categories.has('incomplete'))
+      found.push({ category: 'incomplete', relativeFilePath: '.', lineStart: null, fullName: null, message });
+    else warnings.push(message);
+  }
   const excluded = new Set(found.flatMap((item) => (item.category === 'uncollected' ? [item.relativeFilePath] : [])));
   const seen = new Set<string>();
   return found.filter((finding) => {
@@ -230,9 +235,11 @@ async function checkCommit({ root, failOn }: HookRun): Promise<HookAnswer> {
   const after = await runGit(['write-tree'], place.toplevel, null).then((out) => out.trim());
   const revisions = { ...place, before, after, signal: null };
   if (!(await touchesTests(before, after, revisions))) return PASSED;
-  const findings = await findingsOf(revisions, failOn);
-  if (findings.length === 0) return PASSED;
-  const stderr = `test-inventory: this commit weakens the tests:\n${listed(findings)}\nFix the tests or the code under test before committing.\n`;
+  const warnings: string[] = [];
+  const findings = await findingsOf(revisions, failOn, warnings);
+  const prefix = warnings.map((warning) => `test-inventory: ${warning}\n`).join('');
+  if (findings.length === 0) return { ...PASSED, stderr: prefix };
+  const stderr = `${prefix}test-inventory: this commit weakens the tests:\n${listed(findings)}\nFix the tests or the code under test before committing.\n`;
   return { stdout: '', stderr, exitCode: 1 };
 }
 

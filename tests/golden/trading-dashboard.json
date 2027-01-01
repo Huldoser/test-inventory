@@ -57,6 +57,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "sharedHookWaits": [],
       "suiteCount": 1,
       "testCount": 6
     },
@@ -72,6 +73,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "sharedHookWaits": [],
       "suiteCount": 1,
       "testCount": 1
     },
@@ -87,6 +89,7 @@
         "aroundEach": 0,
         "aroundAll": 0
       },
+      "sharedHookWaits": [],
       "suiteCount": 1,
       "testCount": 2
     }

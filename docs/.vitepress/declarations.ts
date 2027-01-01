@@ -9,6 +9,7 @@ const FILES = [
   'options.ts',
   'records.ts',
   'scan.ts',
+  'explain.ts',
   'scan-source.ts',
   'filter.ts',
   'diff.ts',

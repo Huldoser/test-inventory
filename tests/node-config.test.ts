@@ -183,7 +183,7 @@ describe('node:test files', () => {
     const scriptOnly = await scan({
       root: project({
         'package.json': JSON.stringify({ name: 'pricing-service', scripts: { build: 'node build.js --test' } }),
-        'src/spread.test.js': SPEC,
+        'src/spread.test.js': 'export const spread = ask - bid;',
       }),
       patterns: ['src/*.js'],
     }).catch((error: unknown) => (error as Error).message);

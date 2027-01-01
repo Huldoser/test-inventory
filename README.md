@@ -2,7 +2,7 @@
 
 Find skipped tests, catch pull requests that weaken your test suite, and get the runner commands for tests a git diff can affect, without running the suite.
 
-test-inventory parses Playwright, Vitest, Jest, Mocha, Jasmine, Cypress, WebdriverIO, node:test and Bun test files and configs from source. It needs no browsers, no build and no runner setup. CI checks the output against all 9 runners and scans 24 public repositories (69,127 tests across 7,095 files) on every push to main with zero parse errors: see [real projects](https://huldoser.github.io/test-inventory/guide/real-projects) and [runner comparisons](https://huldoser.github.io/test-inventory/guide/runners).
+test-inventory parses Playwright, Vitest, Jest, Mocha, Jasmine, Cypress, WebdriverIO, node:test and Bun test files and configs from source. It needs no browsers, no build and no runner setup. CI checks the output against all 9 runners and scans 24 suites across 20 public repositories (at least 69,127 test declarations in 7,095 files) on every push to main with zero parse errors: see [real projects](https://huldoser.github.io/test-inventory/guide/real-projects) and [runner comparisons](https://huldoser.github.io/test-inventory/guide/runners).
 
 Documentation: [huldoser.github.io/test-inventory](https://huldoser.github.io/test-inventory/) · [Framework guides](https://huldoser.github.io/test-inventory/frameworks/)
 
@@ -147,9 +147,14 @@ const commands = runCommands(filterInventory(inventory, { related: ['src/orders/
 
 **Requirements:** Node.js 22.12 or newer on Linux, macOS or Windows. Supports Playwright 1.31+, Vitest 1.0+, Jest 27.0+, Mocha 10.0+, Jasmine 3.0+, Cypress 10.0+, WebdriverIO 7.0+, node:test 22.0+ and Bun 1.2.23+.
 
+To check one file, run `test-inventory explain tests/orders.test.ts`. The report separates declarations from
+runner selection. Git comparisons warn when a config change leaves selection unknown. Add `incomplete`
+to `--fail-on` to block those comparisons. Direct `node:test` and `bun:test` imports can identify a runner.
+Fixed-wait gates include shared hooks once per declaration.
+
 ## AI agents (MCP and plugin)
 
-[test-inventory-mcp](https://github.com/Huldoser/test-inventory-mcp) gives coding agents six unified workspace-first tools (`test_summary`, `find_tests`, `get_tests`, `scan_diagnostics`, `diff_tests` and `get_run_commands`) to summarize tests across runners, inspect skip reasons, diff your branch or working tree against a git ref (`diff_tests`), and get run commands for changed files.
+[test-inventory-mcp](https://github.com/Huldoser/test-inventory-mcp) gives coding agents seven workspace tools (`audit_tests`, `test_summary`, `find_tests`, `get_tests`, `scan_diagnostics`, `diff_tests` and `get_run_commands`) to audit the suite, summarize tests across runners, inspect skip reasons, diff your branch or working tree against a git ref (`diff_tests`), and get run commands for changed files.
 
 In Claude Code, from your project folder:
 

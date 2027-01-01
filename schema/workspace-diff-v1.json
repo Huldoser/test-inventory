@@ -258,6 +258,13 @@
             "$ref": "#/definitions/TestChange"
           }
         },
+        "sharedHookWaits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SharedHookWait"
+          },
+          "description": "Shared hooks with new or increased waits."
+        },
         "clones": {
           "type": "object",
           "properties": {
@@ -302,6 +309,7 @@
         "hashesComparable",
         "summary",
         "changes",
+        "sharedHookWaits",
         "clones",
         "guardrails",
         "warnings"
@@ -1303,7 +1311,7 @@
         },
         "hasNonLiteral": {
           "type": "boolean",
-          "description": "At least one recognized wait has an unresolved or missing duration."
+          "description": "At least one per-test wait has an unresolved or missing duration. Shared hooks report their own dynamic waits."
         },
         "hasVariableCount": {
           "type": "boolean",
@@ -1545,6 +1553,48 @@
           "type": "string"
         }
       ]
+    },
+    "SharedHookWait": {
+      "type": "object",
+      "properties": {
+        "framework": {
+          "$ref": "#/definitions/Framework"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$"
+        },
+        "relativeFilePath": {
+          "type": "string"
+        },
+        "lineStart": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "fullName": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "ms": {
+          "type": "number"
+        },
+        "hasNonLiteral": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "framework",
+        "id",
+        "relativeFilePath",
+        "lineStart",
+        "fullName",
+        "detail",
+        "ms",
+        "hasNonLiteral"
+      ],
+      "description": "One shared hook with a fixed wait, at its declaration rather than at each child test."
     },
     "CloneGroup": {
       "type": "object",

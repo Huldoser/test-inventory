@@ -1,6 +1,11 @@
 import path from 'node:path';
 import type { InventoryDiff, WorkspaceDiff } from './diff.ts';
-import { diffFindings, type DiffFindingCategory, type DiffFindingsOptions } from './diff-findings.ts';
+import {
+  gateFindings,
+  incompleteWarnings,
+  type DiffFindingCategory,
+  type DiffFindingsOptions,
+} from './diff-findings.ts';
 import { gitIgnoredGlobs } from './git.ts';
 import { findCandidateTestFiles, unknownSelection } from './guardrails.ts';
 import { checkObject, OptionsError, type WorkspaceScanOptions } from './options.ts';
@@ -12,6 +17,7 @@ import type {
   Framework,
   HookCounts,
   Inventory,
+  SharedHookWait,
   SuiteRecord,
   TestRecord,
   WorkspaceInventory,
@@ -136,6 +142,7 @@ export function buildAuditReport(
   const assertionlessTests: AuditTestFinding[] = [];
   const skippedWithoutReason: AuditTestFinding[] = [];
   const skippedTests: AuditTestFinding[] = [];
+  const sharedHooks: AuditTestFinding[] = [];
   const waitFindings: { ms: number; finding: AuditTestFinding }[] = [];
   let waitTestCount = 0;
   let totalPerTestMs = 0;
@@ -144,7 +151,22 @@ export function buildAuditReport(
   const seenErrors = new Set<string>();
 
   for (const inv of workspace.inventories) {
-    totalSharedHookMs += sharedHookMsOf(inv);
+    if (inv.files.some((file) => file.sharedHookWaits === null)) totalSharedHookMs += sharedHookMsOf(inv);
+    else
+      for (const file of inv.files) {
+        for (const {
+          framework,
+          id,
+          relativeFilePath,
+          lineStart,
+          fullName,
+          detail,
+          ms,
+        } of file.sharedHookWaits as SharedHookWait[]) {
+          totalSharedHookMs += ms;
+          sharedHooks.push({ framework, id, relativeFilePath, lineStart, fullName, detail });
+        }
+      }
     const invNotRun = new Set(inv.diagnostics.filter((d) => d.code === 'file-not-run').map((d) => d.relativeFilePath));
     for (const filePath of invNotRun) notRunFiles.add(filePath);
     for (const file of inv.files) {
@@ -232,6 +254,7 @@ export function buildAuditReport(
         testCount: waitTestCount,
         totalPerTestMs,
         totalSharedHookMs,
+        sharedHooks,
         tests: waitFindings.map((item) => item.finding),
       },
       scanErrors,
@@ -283,7 +306,8 @@ export function formatAuditText(report: AuditReport, maxPerSection = 10): string
   showFindings('Disabled tests without a reason', findings.skippedWithoutReason);
 
   const { totalPerTestMs, totalSharedHookMs } = findings.fixedWaits;
-  const hasFixedWaits = findings.fixedWaits.testCount > 0 || totalSharedHookMs > 0;
+  const waitLocations = [...findings.fixedWaits.sharedHooks, ...findings.fixedWaits.tests];
+  const hasFixedWaits = waitLocations.length > 0 || totalSharedHookMs > 0;
   if (hasFixedWaits) {
     const seconds = (totalPerTestMs / 1000).toFixed(1);
     const shared = totalSharedHookMs > 0 ? `, ${(totalSharedHookMs / 1000).toFixed(1)}s in shared hooks` : '';
@@ -291,11 +315,11 @@ export function formatAuditText(report: AuditReport, maxPerSection = 10): string
       '',
       `Fixed waits / sleeps (${findings.fixedWaits.testCount} tests, ${seconds}s per-test total${shared}):`,
     );
-    for (const item of findings.fixedWaits.tests.slice(0, maxPerSection)) {
+    for (const item of waitLocations.slice(0, maxPerSection)) {
       lines.push(`  - ${item.relativeFilePath}:${item.lineStart} — ${item.fullName} [${item.detail as string}]`);
     }
-    if (findings.fixedWaits.tests.length > maxPerSection) {
-      lines.push(`  - ...and ${findings.fixedWaits.tests.length - maxPerSection} more`);
+    if (waitLocations.length > maxPerSection) {
+      lines.push(`  - ...and ${waitLocations.length - maxPerSection} more`);
     }
   }
 
@@ -363,7 +387,9 @@ export function evaluateAuditFailOn(
     'no-assertions': report.findings.assertionlessTests.length,
     skipped: report.findings.skippedTests.length,
     'skipped-without-reason': report.findings.skippedWithoutReason.length,
-    'fixed-waits': report.findings.fixedWaits.testCount,
+    'fixed-waits':
+      report.findings.fixedWaits.testCount +
+      (report.findings.fixedWaits.sharedHooks.length || Number(report.findings.fixedWaits.totalSharedHookMs > 0)),
     'scan-errors': report.findings.scanErrors.length,
   };
   return (Object.keys(counts) as Exclude<AuditFailCategory, 'any'>[]).filter(
@@ -373,8 +399,9 @@ export function evaluateAuditFailOn(
 
 /** Checks `--fail-on` categories for a diff, so that a mistake shows before the revisions are scanned. */
 export function parseDiffFailOn(failOn: string | readonly string[]): ReadonlySet<DiffFindingCategory> {
-  const selected = parseCategories(failOn, [...DIFF_CATEGORIES, 'any'], '--fail-on');
-  return selected.has('any') ? new Set(DIFF_CATEGORIES) : (selected as Set<DiffFindingCategory>);
+  const selected = parseCategories(failOn, [...DIFF_CATEGORIES, 'incomplete', 'any'], '--fail-on');
+  if (selected.delete('any')) for (const category of DIFF_CATEGORIES) selected.add(category);
+  return selected as Set<DiffFindingCategory>;
 }
 
 /** Returns the triggered `--fail-on` categories for an `InventoryDiff` or `WorkspaceDiff`. */
@@ -384,6 +411,8 @@ export function evaluateDiffFailOn(
   options: DiffFindingsOptions = {},
 ): DiffFindingCategory[] {
   const selected = parseDiffFailOn(failOn);
-  const found = new Set(diffFindings(diff, options).map((finding) => finding.category));
-  return DIFF_CATEGORIES.filter((category) => selected.has(category) && found.has(category));
+  const found = new Set(gateFindings(diff, options).map((finding) => finding.category));
+  const triggered = DIFF_CATEGORIES.filter((category) => selected.has(category) && found.has(category));
+  if (selected.has('incomplete') && incompleteWarnings(diff).length) triggered.push('incomplete');
+  return triggered;
 }

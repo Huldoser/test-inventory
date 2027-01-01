@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   auditWorkspace,
+  diffWorkspace,
+  diffFindings,
+  formatDiffSarif,
+  formatDiffMarkdown,
   buildAuditReport,
   evaluateAuditFailOn,
   formatAuditText,
@@ -35,7 +39,13 @@ describe('the time shared hooks wait', () => {
     const { findings } = await audit(
       `beforeAll(async () => { ${WAIT(500)} });\n${test('fills a buy')}${test('fills a sell')}${test('rejects')}`,
     );
-    expect(findings.fixedWaits).toEqual({ testCount: 0, totalPerTestMs: 0, totalSharedHookMs: 500, tests: [] });
+    expect(findings.fixedWaits).toEqual({
+      testCount: 0,
+      totalPerTestMs: 0,
+      totalSharedHookMs: 500,
+      tests: [],
+      sharedHooks: [expect.objectContaining({ fullName: 'beforeAll', lineStart: 1 })],
+    });
     expect(await shared(`beforeAll(async () => { ${WAIT(500)} });\n${test('a', WAIT(20))}${test('b', WAIT(30))}`)).toBe(
       500,
     );
@@ -61,17 +71,56 @@ describe('later', () => {});
 `;
     expect(await shared(`${describes}${test('fills at the open')}`)).toBe(130);
     expect(await shared(`describe('desk', () => { ${describes} ${test('fills at the open')} });`)).toBe(130);
-    // Without a test beside them, what the describes have in common is taken for the wait of the hook around them.
-    expect(await shared(describes)).toBe(123);
+    expect(await shared(describes)).toBe(130);
+    const old = await scanWorkspace({
+      root: project({ 'package.json': JEST, 'jest.config.js': 'module.exports={}', 'orders.test.js': describes }),
+    });
+    old.inventories[0].files[0].sharedHookWaits = null;
+    expect(buildAuditReport(old).findings.fixedWaits.totalSharedHookMs).toBe(123);
+    old.inventories[0].files[0].hooks.beforeAll = 0;
+    expect(buildAuditReport(old).findings.fixedWaits.totalSharedHookMs).toBe(230);
+    expect(formatSarif(old).runs[0].results).toEqual([]);
     expect(await shared(test('fills'))).toBe(0);
   });
 
-  it('is in the text, and is no reason for the gate on tests that wait', async () => {
+  it('triggers the gate and points at the shared hook', async () => {
     const report = await audit(`beforeAll(async () => { ${WAIT(1500)} });\n${test('fills a buy')}`);
     const text = formatAuditText(report);
     expect(text).toContain('Fixed waits / sleeps (0 tests, 0.0s per-test total, 1.5s in shared hooks):');
     expect(text).not.toContain('No uncollected specs');
-    expect(evaluateAuditFailOn(report, 'any')).toEqual([]);
+    expect(evaluateAuditFailOn(report, 'any')).toEqual(['fixed-waits']);
+    expect(formatSarif(report).runs[0].results).toHaveLength(1);
+  });
+
+  it('reports each shared increase once across tests and ignores new children and old inventories', async () => {
+    const scan = async (ms: string, more = '') =>
+      scanWorkspace({
+        root: project({
+          'package.json': JEST,
+          'jest.config.js': 'module.exports={}',
+          'orders.test.js': `\nafterAll(async()=>{await new Promise(resolve=>setTimeout(resolve, ${ms}));});\n${test('fills a buy')}${test('cancels a sell')}${more}`,
+        }),
+      });
+    const before = await scan('50');
+    const after = await scan('500');
+    const diff = diffWorkspace(before, after);
+    expect(diffFindings(diff)).toMatchObject([{ category: 'fixed-waits', lineStart: 2, fullName: 'afterAll' }]);
+    expect(formatDiffSarif(diff).runs[0].results).toHaveLength(1);
+    expect(formatDiffMarkdown(diff)).toContain('afterAll, 500ms');
+    expect(formatSarif(after).runs[0].results).toHaveLength(1);
+    expect(diffFindings(diffWorkspace(after, await scan('500', test('fills another buy'))))).toEqual([]);
+    const dynamic = await scan('delay');
+    const noWait = await scan('0');
+    expect(diffFindings(diffWorkspace(noWait, dynamic))).toHaveLength(1);
+    expect(diffFindings(diffWorkspace(noWait, after))).toHaveLength(1);
+    const badFile = structuredClone(noWait);
+    Reflect.set(badFile.inventories[0].files, 0, null);
+    expect(() => diffWorkspace(badFile, after)).toThrow();
+    expect(diffFindings(diffWorkspace(after, dynamic))).toHaveLength(1);
+    expect(buildAuditReport(dynamic).findings.fixedWaits.sharedHooks).toMatchObject([{ detail: 'dynamic wait' }]);
+    before.inventories[0].files[0].sharedHookWaits = null;
+    expect(diffFindings(diffWorkspace(before, after))).toEqual([]);
+    expect(buildAuditReport(before).findings.fixedWaits.totalSharedHookMs).toBe(50);
   });
 });
 
@@ -83,6 +132,7 @@ describe('an inventory without fixed waits', () => {
       'orders.test.js': `test('fills', () => { ${CHECK} });\n`,
     });
     const workspace = await scanWorkspace({ root });
+    workspace.inventories[0].files[0].sharedHookWaits = null;
     for (const test of workspace.inventories[0].tests) test.fixedWaits = null;
     expect(buildAuditReport(workspace).findings.fixedWaits.totalSharedHookMs).toBe(0);
   });

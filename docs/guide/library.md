@@ -35,9 +35,18 @@ const skipped = inventory.tests.filter((test) => test.isSkipped && !test.isCondi
 console.log(`${skipped.length} tests are always skipped`);
 ```
 
+## explainFile
+
+`await explainFile('tests/orders.test.ts', { root })` reports static selection for each discovered runner.
+Use `frameworks` to limit the answer and `formatExplanation()` for the CLI text. The [CLI guide](/guide/cli#explain-one-file)
+explains why a file can contain declarations even when its selection is unknown.
+
+<!-- types: explainFile, ExplainOptions, FileExplanation, RunnerSelection, formatExplanation -->
+
 ## discoverRunners
 
-Finds every test runner declared under `root` from `package.json` manifests and runner configs, in canonical order.
+Finds runners from manifests, configs and direct Node or Bun test imports in canonical order.
+Pass `declaredOnly: true` to inspect only manifests and configs.
 Returns an empty array when no supported runner is found.
 
 <!-- types: discoverRunners, DiscoverRunnersOptions -->
@@ -195,7 +204,7 @@ console.log(formatDiffMarkdown(workspace.diff));
 
 Lists the changes in a diff that can hide a failure, each with its
 [category](/guide/diff#findings-that-can-hide-a-failure), place and a message. `evaluateDiffFailOn()` returns only the
-categories. Pass the `deletedFiles` that `diffGit()` and `diffWorkspaceGit()` return, so that removing the tests of
+categories. One excluded file gets one explanation even when several categories apply. Pass the `deletedFiles` that `diffGit()` and `diffWorkspaceGit()` return, so that removing the tests of
 deleted code isn't a finding.
 
 <!-- types: diffFindings, DiffFinding, DiffFindingCategory, DiffFindingsOptions -->

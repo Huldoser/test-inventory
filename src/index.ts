@@ -1,3 +1,5 @@
+export { explainFile, formatExplanation } from './explain.ts';
+export type { ExplainOptions, FileExplanation, RunnerSelection } from './explain.ts';
 export { scan } from './scan.ts';
 export { discoverRunners, scanWorkspace } from './workspace.ts';
 export {
@@ -57,6 +59,7 @@ export type {
   DiagnosticLevel,
   FileRecord,
   FixedWaits,
+  SharedHookWait,
   RecordingSetting,
   RecordingSettings,
   Framework,

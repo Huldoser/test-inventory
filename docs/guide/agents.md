@@ -57,6 +57,7 @@ refused, use the server's [troubleshooting steps](https://github.com/Huldoser/te
 
 | Tool               | Answers                                                                                                                                                                |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `audit_tests`      | Suite health and uncollected files. Select one category and follow `nextCursor` for more findings.                                                                     |
 | `test_summary`     | Combined and per-runner counts across the workspace by state, tag and annotation, optional `groupBy` (`runner`, `file`, `tag`, `project`), and commands for `related`. |
 | `find_tests`       | Tests across the workspace matching states, tags, title text, changed files (`related`), projects, `.only` or missing reasons, stamped with `framework`.               |
 | `get_tests`        | Complete `TestRecord` objects (stamped with `framework`) and diagnostics for up to 20 ids; overflow ids return in `remaining`.                                         |

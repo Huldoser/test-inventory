@@ -1,6 +1,7 @@
 import path from 'node:path';
 import type { Expression, ExpressionStatement, Node, ObjectExpression } from 'oxc-parser';
 import { childNodes, propertyKey, unwrap } from './ast.ts';
+import { readToml } from './toml.ts';
 import { parseFile } from './parse.ts';
 
 /** The lowest coverage a config accepts, for all files or for those of one glob. */
@@ -46,11 +47,39 @@ function isOff(node: Expression): boolean {
   return (node.type === 'Literal' && !node.value) || (node.type === 'Identifier' && node.name === 'undefined');
 }
 
+// Bun enforces ratios for lines and functions when coverage is enabled with a text reporter.
+// Compare only explicit settings. A missing key may inherit a default or a command-line override.
+function bunGates(text: string): ConfigGates | null {
+  try {
+    const { test } = readToml(text);
+    if (!test || typeof test !== 'object' || Array.isArray(test) || test.coverage !== true) return null;
+    const reporter = test.coverageReporter;
+    if (reporter !== undefined && reporter !== 'text' && !(Array.isArray(reporter) && reporter.includes('text')))
+      return null;
+    const threshold = test.coverageThreshold;
+    const coverage = new Map<string, CoverageGate>();
+    const lineStart = text.split('\n').findIndex((line) => /^\s*(?:test\.)?coverageThreshold\s*=/.test(line)) + 1;
+    if (!lineStart) return null;
+    const add = (metric: string, value: unknown) => {
+      if (typeof value === 'number' && value >= 0 && value <= 1)
+        coverage.set(metric, { metric, scope: 'global', value: Number((value * 100).toPrecision(15)), lineStart });
+    };
+    if (threshold && typeof threshold === 'object' && !Array.isArray(threshold)) {
+      add('lines', threshold.lines);
+      add('functions', threshold.functions);
+    } else add('overall', threshold);
+    return { coverage, isCoverageUnknown: true, forbidsOnly: false };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The coverage thresholds and `forbidOnly` of a runner's config, read from its code, so that a comment sets nothing;
  * null when it can't be parsed. Of a package.json, only the parts that are such a config are read.
  */
 export function readConfigGates(file: string, text: string): ConfigGates | null {
+  if (path.basename(file) === 'bunfig.toml') return bunGates(text);
   const isJson = file.endsWith('.json');
   // In brackets, JSON is an expression, comments and trailing commas included.
   const { program, source, error } = parseFile(isJson ? 'config.js' : file, isJson ? `(${text}\n)` : text);

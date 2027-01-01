@@ -148,7 +148,10 @@ try {
     }
     let runners = 'none';
     try {
-      runners = discoverRunners({ root: checkout, ignore: project.ignore }).join(', ') || 'none';
+      const discovered = discoverRunners({ root: checkout, ignore: project.ignore });
+      runners = discovered.join(', ') || 'none';
+      if (!discovered.includes(project.framework))
+        problems.push(`${project.name}: expected discovery to include ${project.framework}, got ${runners}.`);
     } catch (error) {
       problems.push(`${project.name}: discoverRunners() failed: ${String(error)}`);
     }
