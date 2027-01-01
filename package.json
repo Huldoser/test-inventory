@@ -117,6 +117,9 @@
     "vitest": "5.1.1"
   },
   "overrides": {
+    "ts-json-schema-generator@2.10.0": {
+      "glob": "^15.0.21"
+    },
     "typedoc": {
       "minimatch": "^11.0.28"
     },
